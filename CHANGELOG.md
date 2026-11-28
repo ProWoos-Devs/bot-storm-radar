@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Usage reports, from the review of the 0.8.0 wordpress.org build (#138). A report covers only the time after the yes: the first report no longer counts minutes, bans and would-be bans from before it, and a storm that began before it is not summarized. A deletion the receiver did not confirm is retried once a day 30 times at most, no longer without end. `readme.txt` and the list on the admin screen name every field a report holds (the build, a suspected undeclared proxy, the source kind, user-agent strings and page or beacon addresses as counts, the busiest request class, how a storm ended in detail). The consent notice's list goes through `wp_kses_post()` instead of an annotation.
+
 ## [0.8.0] - 2026-11-28
 
 ### Added

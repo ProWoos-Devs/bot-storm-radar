@@ -572,7 +572,7 @@ class BotStormRadar_Admin {
 				'<div class="notice notice-info"><p><strong>%1$s</strong> %2$s</p><ul class="bsr-list">%3$s</ul><p>%4$s</p><p><a class="button button-primary" href="%5$s">%6$s</a> <a class="button" href="%7$s">%8$s</a></p></div>',
 				esc_html__( 'Bot Storm Radar: share usage numbers?', 'bot-storm-radar' ),
 				esc_html__( 'If you allow it, the plugin sends a report to prowoos.com, its author, once a day, so that storms can be compared across sites. Nothing is sent unless you say yes. A report holds only:', 'bot-storm-radar' ),
-				$items, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each item escaped above.
+				wp_kses_post( $items ),
 				esc_html__( 'Never visitor addresses, user-agent strings, URLs, your site address or emails. You can change your answer, see the report and have the data deleted on the Settings tab.', 'bot-storm-radar' ),
 				esc_url( wp_nonce_url( add_query_arg( [ 'page' => self::PAGE, 'tab' => 'settings', 'botstormradar_action' => 'telemetry_yes' ], admin_url( 'admin.php' ) ), self::ACTION_NONCE ) ),
 				esc_html__( 'Allow usage reports', 'bot-storm-radar' ),
