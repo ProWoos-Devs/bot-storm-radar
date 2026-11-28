@@ -294,11 +294,13 @@ class BotStormRadar_Storm {
 		if ( is_array( $state['current'] ) ) {
 			$state['current']['max_rung'] = max( (int) $state['current']['max_rung'], (int) $state['rung'] );
 		}
+		$ended = null;
 		if ( 'calm' === $next && is_array( $state['current'] ) ) {
 			$state['current']['ended']        = time();
 			$state['current']['ended_minute'] = $minute;
 			$state['last_storm']              = $state['current'];
 			$state['current']                 = null;
+			$ended                            = $state['last_storm'];
 		}
 
 		foreach ( self::actions() as $a ) {
@@ -328,6 +330,15 @@ class BotStormRadar_Storm {
 			$state['rung'] = 0;
 		}
 		BotStormRadar_Storage::add_transition( $ctx, (string) $ctx['source'] );
+		if ( null !== $ended ) {
+			/**
+			 * Fires when a storm is over: the state is back to calm.
+			 *
+			 * @param array  $ended  started, started_minute, ended, ended_minute, peak_score, peak_minute, peak_ips, peak_total, max_rung, explanation.
+			 * @param string $source Source id.
+			 */
+			do_action( 'botstormradar_storm_ended', $ended, (string) $ctx['source'] );
+		}
 		return $state;
 	}
 }
