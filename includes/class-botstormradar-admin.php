@@ -203,6 +203,23 @@ class BotStormRadar_Admin {
 		add_settings_field( 'trust_all_forwarding', __( 'Trust all forwarding headers', 'bot-storm-radar' ), function () {
 			printf( '<label><input type="checkbox" name="%1$s[trust_all_forwarding]" value="1" %2$s /> %3$s</label><p class="description bsr-danger">%4$s</p>', esc_attr( Bot_Storm_Radar::OPTION_KEY ), checked( 1, (int) BotStormRadar_Helpers::opt( 'trust_all_forwarding', 0 ), false ), esc_html__( 'Insecure, previous behavior', 'bot-storm-radar' ), esc_html__( 'Any client can then choose the address it is counted under. Use it only while you find your proxy address, then declare the proxy above and turn this off.', 'bot-storm-radar' ) );
 		}, self::PAGE, 'botstormradar_proxies' );
+		add_settings_section( 'botstormradar_telemetry', __( 'Usage reports', 'bot-storm-radar' ), function () {
+			echo '<p>' . esc_html__( 'Off unless you switch it on. Once a day the plugin can send a report in numbers to prowoos.com, the plugin\'s author, so that storms can be compared across sites and the default thresholds tuned from real ones. A report holds only:', 'bot-storm-radar' ) . '</p><ul class="bsr-list">';
+			foreach ( BotStormRadar_Telemetry::fields() as $field ) {
+				echo '<li>' . esc_html( $field ) . '</li>';
+			}
+			echo '</ul><p>' . esc_html__( 'Never visitor addresses, user-agent strings, URLs or paths, your site address, emails, or the names of cookies, sources and log files. Like any request, it shows prowoos.com your server\'s IP address, which is not stored with the report.', 'bot-storm-radar' ) . '</p>';
+		}, self::PAGE );
+		add_settings_field( 'telemetry_consent', __( 'Usage reports', 'bot-storm-radar' ), function () {
+			printf(
+				'<label><input type="checkbox" name="%1$s[telemetry_consent]" value="yes" %2$s /> %3$s</label><p class="description">%4$s</p>',
+				esc_attr( Bot_Storm_Radar::OPTION_KEY ),
+				checked( true, BotStormRadar_Telemetry::enabled(), false ),
+				esc_html__( 'Send a usage report to prowoos.com once a day', 'bot-storm-radar' ),
+				esc_html__( 'Switching it on makes a random install ID for this site. Switching it off stops the reports and deletes that ID here; a later yes starts under a new one.', 'bot-storm-radar' )
+			);
+			self::render_telemetry_status();
+		}, self::PAGE, 'botstormradar_telemetry' );
 		// github-build-only:start
 		BotStormRadar_AbuseIPDB::register_settings( self::PAGE );
 		// github-build-only:end
@@ -267,6 +284,15 @@ class BotStormRadar_Admin {
 		}
 		foreach ( [ 'alert_on_warning', 'alert_on_storm', 'alert_on_calm', 'trust_all_forwarding', 'probe_refusal', 'list_updates', 'bot_dns', 'cache_check_daily' ] as $k ) {
 			$out[ $k ] = empty( $input[ $k ] ) ? 0 : 1;
+		}
+		// Usage reports: the form sends 'yes' or nothing. An unchecked box
+		// withdraws a yes, and leaves "never asked" as it is so the question
+		// on the plugin's page still gets its answer.
+		$was = BotStormRadar_Telemetry::normalize_consent( $current['telemetry_consent'] ?? '' );
+		if ( array_key_exists( 'telemetry_consent', $input ) ) {
+			$out['telemetry_consent'] = BotStormRadar_Telemetry::normalize_consent( $input['telemetry_consent'] );
+		} else {
+			$out['telemetry_consent'] = 'yes' === $was ? 'no' : $was;
 		}
 		if ( array_key_exists( 'trusted_proxies', $input ) ) {
 			$kept = [];
@@ -437,6 +463,21 @@ class BotStormRadar_Admin {
 				BotStormRadar_Cache_Sampler::set_dismissed( false );
 				$notice = 'cache_restored';
 				break;
+			case 'telemetry_yes':
+				BotStormRadar_Telemetry::set_consent( true );
+				$notice = 'telemetry_on';
+				break;
+			case 'telemetry_no':
+				BotStormRadar_Telemetry::set_consent( false );
+				$notice = 'telemetry_off';
+				break;
+			case 'telemetry_send':
+				$sent   = BotStormRadar_Telemetry::send( true );
+				$notice = null === $sent ? 'telemetry_off' : ( $sent ? 'telemetry_sent' : 'telemetry_failed' );
+				break;
+			case 'telemetry_delete':
+				$notice = BotStormRadar_Telemetry::delete_remote() ? 'telemetry_deleted' : 'telemetry_pending';
+				break;
 		}
 		$redirect = remove_query_arg( [ 'botstormradar_action', 'ip', 'prefix', '_wpnonce' ] );
 		// github-build-only:start
@@ -484,6 +525,12 @@ class BotStormRadar_Admin {
 				'cache_recent'    => [ 'warning', __( 'The page cache was checked less than a minute ago; nothing was done.', 'bot-storm-radar' ) ],
 				'cache_dismissed' => [ 'success', __( 'Noted: this site is uncached on purpose. The daily page cache check has stopped.', 'bot-storm-radar' ) ],
 				'cache_restored'  => [ 'success', __( 'The daily page cache check is back on.', 'bot-storm-radar' ) ],
+				'telemetry_on'      => [ 'success', __( 'Usage reports are on. The first one goes out with the next daily run.', 'bot-storm-radar' ) ],
+				'telemetry_off'     => [ 'success', __( 'Usage reports are off. Nothing is sent.', 'bot-storm-radar' ) ],
+				'telemetry_sent'    => [ 'success', __( 'The usage report was sent.', 'bot-storm-radar' ) ],
+				'telemetry_failed'  => [ 'error', __( 'The usage report could not be sent; the reason is shown under Usage reports on the Settings tab. It is tried again with the next daily run.', 'bot-storm-radar' ) ],
+				'telemetry_deleted' => [ 'success', __( 'prowoos.com confirmed that it deleted everything stored for this site\'s install ID. Usage reports are off.', 'bot-storm-radar' ) ],
+				'telemetry_pending' => [ 'warning', __( 'Usage reports are off, but prowoos.com did not confirm the deletion. It is asked again once a day until it does.', 'bot-storm-radar' ) ],
 				// github-build-only:start
 				'early_verified'  => [ 'success', __( 'Early protection is on: the gate now runs before WordPress loads.', 'bot-storm-radar' ) ],
 				'early_pending'   => [ 'warning', __( 'Early protection was written, but the check did not see the gate run before WordPress yet. PHP may still be using its cached settings; see the Gate section below and check again later.', 'bot-storm-radar' ) ],
@@ -514,6 +561,25 @@ class BotStormRadar_Admin {
 			);
 		}
 		// github-build-only:end
+		// The usage-report question: the plugin's own page only, until it is
+		// answered either way. Nothing is sent before a yes.
+		if ( $screen && 'toplevel_page_' . self::PAGE === $screen->id && '' === BotStormRadar_Telemetry::consent() ) {
+			$items = '';
+			foreach ( BotStormRadar_Telemetry::fields() as $field ) {
+				$items .= '<li>' . esc_html( $field ) . '</li>';
+			}
+			printf(
+				'<div class="notice notice-info"><p><strong>%1$s</strong> %2$s</p><ul class="bsr-list">%3$s</ul><p>%4$s</p><p><a class="button button-primary" href="%5$s">%6$s</a> <a class="button" href="%7$s">%8$s</a></p></div>',
+				esc_html__( 'Bot Storm Radar: share usage numbers?', 'bot-storm-radar' ),
+				esc_html__( 'If you allow it, the plugin sends a report to prowoos.com, its author, once a day, so that storms can be compared across sites. Nothing is sent unless you say yes. A report holds only:', 'bot-storm-radar' ),
+				$items, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each item escaped above.
+				esc_html__( 'Never visitor addresses, user-agent strings, URLs, your site address or emails. You can change your answer, see the report and have the data deleted on the Settings tab.', 'bot-storm-radar' ),
+				esc_url( wp_nonce_url( add_query_arg( [ 'page' => self::PAGE, 'tab' => 'settings', 'botstormradar_action' => 'telemetry_yes' ], admin_url( 'admin.php' ) ), self::ACTION_NONCE ) ),
+				esc_html__( 'Allow usage reports', 'bot-storm-radar' ),
+				esc_url( wp_nonce_url( add_query_arg( [ 'page' => self::PAGE, 'tab' => self::current_tab(), 'botstormradar_action' => 'telemetry_no' ], admin_url( 'admin.php' ) ), self::ACTION_NONCE ) ),
+				esc_html__( 'No thanks', 'bot-storm-radar' )
+			);
+		}
 		// The suspected-proxy notice shows on the Dashboard and the plugin's
 		// own page only. It resolves itself through its two buttons.
 		$suspect = ( $screen && in_array( $screen->id, [ 'dashboard', 'toplevel_page_' . self::PAGE ], true ) ) ? BotStormRadar_Client_IP::suspect() : null;
@@ -529,6 +595,46 @@ class BotStormRadar_Admin {
 				esc_html__( 'Not a proxy', 'bot-storm-radar' )
 			);
 		}
+	}
+
+	/**
+	 * Under the Usage reports checkbox: the install ID, the last send, the
+	 * report as it would go out now, and the two actions.
+	 */
+	private static function render_telemetry_status() {
+		$status = BotStormRadar_Telemetry::status();
+		if ( '' !== $status['delete_pending'] ) {
+			echo '<p class="bsr-danger">' . esc_html__( 'prowoos.com has not confirmed the deletion of an earlier install ID yet. It is asked again once a day.', 'bot-storm-radar' ) . '</p>';
+		}
+		if ( ! BotStormRadar_Telemetry::enabled() ) {
+			return;
+		}
+		/* translators: %s: the random install ID */
+		echo '<p>' . esc_html( sprintf( __( 'Install ID: %s', 'bot-storm-radar' ), $status['install_id'] ) ) . '</p>';
+		if ( (int) $status['last_sent'] <= 0 ) {
+			$last = __( 'No report sent yet. The first one goes out with the next daily run.', 'bot-storm-radar' );
+		} elseif ( 200 === (int) $status['last_code'] ) {
+			/* translators: %s: how long ago, such as "3 hours ago" */
+			$last = sprintf( __( 'Last report: %s, received.', 'bot-storm-radar' ), self::ago( (int) $status['last_sent'] ) );
+		} else {
+			/* translators: 1: how long ago, 2: an HTTP status code or an error message */
+			$last = sprintf( __( 'Last report: %1$s, not received (%2$s). It is tried again with the next daily run.', 'bot-storm-radar' ), self::ago( (int) $status['last_sent'] ), '' !== $status['last_error'] ? $status['last_error'] : (string) (int) $status['last_code'] );
+		}
+		printf( '<p class="%1$s">%2$s</p>', (int) $status['last_sent'] > 0 && 200 !== (int) $status['last_code'] ? 'bsr-danger' : 'description', esc_html( $last ) );
+		$body = json_decode( BotStormRadar_Telemetry::body()['body'], true );
+		printf(
+			'<details><summary>%1$s</summary><pre class="bsr-report">%2$s</pre></details>',
+			esc_html__( 'Show the report as it would be sent now', 'bot-storm-radar' ),
+			esc_html( (string) wp_json_encode( $body, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) )
+		);
+		printf(
+			'<p><a class="button" href="%1$s">%2$s</a> <a class="button" href="%3$s" data-botstormradar-confirm="%4$s">%5$s</a></p>',
+			esc_url( self::action_url( 'telemetry_send' ) ),
+			esc_html__( 'Send a report now', 'bot-storm-radar' ),
+			esc_url( self::action_url( 'telemetry_delete' ) ),
+			esc_attr__( 'Ask prowoos.com to delete everything stored for this site\'s install ID, and switch usage reports off?', 'bot-storm-radar' ),
+			esc_html__( 'Delete my data', 'bot-storm-radar' )
+		);
 	}
 
 	// ── Page ────────────────────────────────────────────────────────
@@ -1601,6 +1707,7 @@ class BotStormRadar_Admin {
 .bsr-cache-actions .button{white-space:normal;height:auto;margin:0 4px 4px 0}
 .bsr-danger{color:#d63638}.bsr-muted{opacity:.6}.bsr-evidence{word-break:break-word}.bsr-table-wrap{overflow-x:auto;max-width:100%}.bsr-bans-table code{white-space:nowrap}.bsr-bans-table td{vertical-align:top}
 .bsr-baseline{font-style:italic}
+.bsr-list{list-style:disc;margin-left:20px}.bsr-report{background:#fff;border:1px solid #c3c4c7;padding:8px 12px;max-width:900px;max-height:420px;overflow:auto;font-size:12px}
 .bsr-wrap input[type=number].small-text{width:6em}
 .bsr-chart-wrap{background:#fff;border:1px solid #c3c4c7;border-radius:4px;padding:10px}
 .bsr-chart{width:100%;height:180px;display:block}

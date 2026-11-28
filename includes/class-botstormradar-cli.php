@@ -412,3 +412,110 @@ class BotStormRadar_CLI_Source {
 		WP_CLI::success( sprintf( 'Removed source "%s"%s.', $id, empty( $assoc['purge'] ) ? '' : ' and its data' ) );
 	}
 }
+
+/**
+ * The opt-in usage reports (#134), for sites managed from the command line.
+ */
+class BotStormRadar_CLI_Telemetry {
+
+	/**
+	 * Say whether usage reports are on, and how the last one went.
+	 *
+	 * @param array $args
+	 * @param array $assoc
+	 */
+	public function status( $args, $assoc ) {
+		$consent = BotStormRadar_Telemetry::consent();
+		$status  = BotStormRadar_Telemetry::status();
+		WP_CLI::line( 'Usage reports: ' . ( 'yes' === $consent ? 'on' : ( 'no' === $consent ? 'off' : 'off (never asked)' ) ) );
+		if ( 'yes' === $consent ) {
+			WP_CLI::line( 'Install ID: ' . $status['install_id'] );
+			WP_CLI::line( 'Storm summaries waiting: ' . count( BotStormRadar_Telemetry::queue() ) );
+			if ( (int) $status['last_sent'] <= 0 ) {
+				WP_CLI::line( 'Last report: none yet' );
+			} else {
+				WP_CLI::line( sprintf( 'Last report: %s UTC, %s', gmdate( 'Y-m-d H:i', (int) $status['last_sent'] ), 200 === (int) $status['last_code'] ? 'received' : 'not received (' . ( '' !== $status['last_error'] ? $status['last_error'] : (int) $status['last_code'] ) . ')' ) );
+			}
+		}
+		if ( '' !== $status['delete_pending'] ) {
+			WP_CLI::line( 'Deletion not confirmed yet for the earlier install ID ' . $status['delete_pending'] . '; asked again once a day.' );
+		}
+	}
+
+	/**
+	 * Switch usage reports on. Makes a random install ID for this site.
+	 *
+	 * Once a day the plugin then sends a report in numbers to prowoos.com.
+	 * `wp bot-storm-radar telemetry show` prints it.
+	 *
+	 * @param array $args
+	 * @param array $assoc
+	 */
+	public function on( $args, $assoc ) {
+		BotStormRadar_Telemetry::set_consent( true );
+		WP_CLI::success( 'Usage reports are on. Install ID ' . BotStormRadar_Telemetry::install_id() . '. The first report goes out with the next daily run.' );
+	}
+
+	/**
+	 * Switch usage reports off. Deletes the install ID and the waiting storm summaries here.
+	 *
+	 * @param array $args
+	 * @param array $assoc
+	 */
+	public function off( $args, $assoc ) {
+		BotStormRadar_Telemetry::set_consent( false );
+		WP_CLI::success( 'Usage reports are off. Nothing is sent.' );
+	}
+
+	/**
+	 * Print what a report holds, and the report as it would be sent now.
+	 *
+	 * @param array $args
+	 * @param array $assoc
+	 */
+	public function show( $args, $assoc ) {
+		foreach ( BotStormRadar_Telemetry::fields() as $field ) {
+			WP_CLI::line( '- ' . $field );
+		}
+		$built = BotStormRadar_Telemetry::body();
+		if ( '' === $built['body'] ) {
+			WP_CLI::line( '' );
+			WP_CLI::line( 'Usage reports are off, so there is no report.' );
+			return;
+		}
+		WP_CLI::line( '' );
+		WP_CLI::line( (string) wp_json_encode( json_decode( $built['body'], true ), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES ) );
+	}
+
+	/**
+	 * Send a report now.
+	 *
+	 * @param array $args
+	 * @param array $assoc
+	 */
+	public function send( $args, $assoc ) {
+		$sent = BotStormRadar_Telemetry::send( true );
+		if ( null === $sent ) {
+			WP_CLI::error( 'Usage reports are off. Nothing was sent.' );
+		}
+		$status = BotStormRadar_Telemetry::status();
+		if ( ! $sent ) {
+			WP_CLI::error( 'The report was not received (' . ( '' !== $status['last_error'] ? $status['last_error'] : (int) $status['last_code'] ) . ').' );
+		}
+		WP_CLI::success( 'The report was sent and received.' );
+	}
+
+	/**
+	 * Ask prowoos.com to delete everything stored for this site's install ID, and switch usage reports off.
+	 *
+	 * @param array $args
+	 * @param array $assoc
+	 */
+	public function delete( $args, $assoc ) {
+		if ( BotStormRadar_Telemetry::delete_remote() ) {
+			WP_CLI::success( 'Deleted at prowoos.com. Usage reports are off.' );
+			return;
+		}
+		WP_CLI::warning( 'Usage reports are off, but prowoos.com did not confirm the deletion. It is asked again once a day.' );
+	}
+}
