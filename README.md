@@ -57,7 +57,22 @@ Banning addresses does not help against a swarm, because each address makes only
 
 ## What it does not do yet
 
-Storm mode with the Cloudflare exporter and the challenge, the other exporters (CrowdSec, fail2ban, web-server include), health signals for a database that is down, a capacity estimate, telemetry, multisite. See the roadmap in the design document.
+Storm mode with the Cloudflare exporter and the challenge, the other exporters (CrowdSec, fail2ban, web-server include), health signals for a database that is down, a capacity estimate, multisite. See the roadmap in the design document.
+
+## Usage reports (opt-in)
+
+Off unless you switch them on. The plugin asks once on its own page; the switch is **Usage reports** on the Settings tab, or `wp bot-storm-radar telemetry on`. With a yes it sends one report a day from WordPress cron to `https://prowoos.com/wp-json/prowoos-telemetry/v1/report`, so that storms can be compared across sites and the default thresholds tuned from real ones. Before a yes nothing is sent and nothing is collected for a report.
+
+A report holds a random install ID (never the site address), versions and environment facts, the detection settings and the learned baseline, counts since the last report, and one summary per finished storm: start to the minute, duration, the peak minute in numbers, totals, requests per request class, search-bot claims by outcome, and how it ended. Never visitor addresses, user-agent strings, URLs or paths, the site address, emails, or the names of cookies, sources and log files. The full list is in `readme.txt` under External services.
+
+```bash
+wp bot-storm-radar telemetry status   # on or off, how the last report went
+wp bot-storm-radar telemetry show     # what a report holds, and the report as it would be sent now
+wp bot-storm-radar telemetry on       # makes a random install ID
+wp bot-storm-radar telemetry send     # send one now
+wp bot-storm-radar telemetry off      # stops the reports, deletes the install ID here
+wp bot-storm-radar telemetry delete   # also has the receiver delete what it stored
+```
 
 ## Requirements
 

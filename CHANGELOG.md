@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Usage reports, opt-in (#134). Off unless an administrator says yes: the plugin asks once on its own page, and the switch is **Usage reports** on the Settings tab or `wp bot-storm-radar telemetry on`. With a yes it sends one report a day to prowoos.com, keyed by a random install ID: versions, environment facts, detection settings, the learned baseline, counts since the last report, and one summary per finished storm (start, duration, the peak minute in numbers, totals, requests per request class, search-bot claims by outcome, how it ended). Counts only, never visitor addresses, user-agent strings, URLs, the site address or emails. The Settings tab shows the report as it would be sent; **Delete my data** has the receiver delete what it stored. Both builds.
+- `botstormradar_storm_ended( array $storm, string $source )` fires when a storm is back to calm.
+
+### Changed
+- `readme.txt` no longer says the plugin has no telemetry: External services lists the usage reports with everything a report holds, and "Does it track visitors?" names them.
+
 ## [0.7.5] - 2026-11-21
 
 ### Fixed
