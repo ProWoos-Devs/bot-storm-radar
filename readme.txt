@@ -3,7 +3,7 @@ Contributors: rafaelminuesa
 Tags: security, bots, firewall, monitoring, bot protection
 Requires at least: 6.0
 Tested up to: 7.1
-Stable tag: 0.7.5
+Stable tag: 0.8.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -129,6 +129,10 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 
 == Changelog ==
 
+= 0.8.0 =
+* Usage reports, opt-in and off by default. If you say yes, the plugin sends one report a day to prowoos.com with versions, settings and a summary of each finished storm, in numbers only. It never sends visitor addresses, user-agent strings, URLs, the site address or emails. The switch is Usage reports on the Settings tab, which also shows the report and has Delete my data. See External services.
+* New action `botstormradar_storm_ended`, fired when a storm is back to calm.
+
 = 0.7.5 =
 * The minute tick and page cache check keep running if the lock table cannot be created during an update. The plugin retries installation and honors existing fallback locks when the table becomes available.
 * The page cache check verifies HTTPS certificates by default and respects each cookie’s Secure flag, domain and path during replay.
@@ -168,6 +172,9 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 The full history is in [CHANGELOG.md](https://github.com/ProWoos-Devs/bot-storm-radar/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 0.8.0 =
+Adds opt-in usage reports. Nothing is sent unless you say yes on the plugin's page or on the Settings tab.
 
 = 0.7.5 =
 Updates from 0.7.3 and 0.7.4 can recover a missing lock table without reactivation.
