@@ -53,6 +53,8 @@ class BotStormRadar_Telemetry {
 	/**
 	 * Minute rows are kept for 25 hours.
 	 */
+	/** Daily tries for a deletion the receiver has not confirmed, then it is dropped. */
+	const DELETE_TRIES = 30;
 	const MAX_ROWS = 1500;
 
 	public static function init() {
@@ -118,13 +120,14 @@ class BotStormRadar_Telemetry {
 		$status = self::status();
 		if ( 'yes' === $consent ) {
 			if ( '' === $status['install_id'] ) {
-				// The count of bans lifted by hand starts at consent.
-				self::save_status( [ 'install_id' => bin2hex( random_bytes( 16 ) ), 'hand_unbans' => (int) get_option( BotStormRadar_Bans::HAND_UNBANS_OPTION, 0 ) ] );
+				// The count of bans lifted by hand starts at consent, and so does
+				// everything else a report covers.
+				self::save_status( [ 'install_id' => bin2hex( random_bytes( 16 ) ), 'consent_at' => time(), 'hand_unbans' => (int) get_option( BotStormRadar_Bans::HAND_UNBANS_OPTION, 0 ) ] );
 			}
 			return;
 		}
 		if ( '' !== $status['install_id'] ) {
-			self::save_status( [ 'install_id' => '', 'last_sent' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '' ] );
+			self::save_status( [ 'install_id' => '', 'consent_at' => 0, 'last_sent' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '' ] );
 		}
 		delete_option( self::QUEUE_OPTION );
 	}
@@ -132,11 +135,11 @@ class BotStormRadar_Telemetry {
 	// ── Status ──────────────────────────────────────────────────────
 
 	/**
-	 * @return array install_id, last_sent, last_ok, last_code, last_error, hand_unbans, delete_pending
+	 * @return array install_id, consent_at, last_sent, last_ok, last_code, last_error, hand_unbans, delete_pending, delete_tries
 	 */
 	public static function status() {
 		$s = get_option( self::STATUS_OPTION, [] );
-		$s = wp_parse_args( is_array( $s ) ? $s : [], [ 'install_id' => '', 'last_sent' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '', 'hand_unbans' => 0, 'delete_pending' => '' ] );
+		$s = wp_parse_args( is_array( $s ) ? $s : [], [ 'install_id' => '', 'consent_at' => 0, 'last_sent' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '', 'hand_unbans' => 0, 'delete_pending' => '', 'delete_tries' => 0 ] );
 		foreach ( [ 'install_id', 'delete_pending' ] as $k ) {
 			$s[ $k ] = is_string( $s[ $k ] ) && preg_match( '/^[a-f0-9]{32}$/', $s[ $k ] ) ? $s[ $k ] : '';
 		}
@@ -175,6 +178,10 @@ class BotStormRadar_Telemetry {
 	 */
 	public static function storm_ended( $storm, $source = BotStormRadar_Sources::SITE ) {
 		if ( ! self::enabled() || ! is_array( $storm ) || BotStormRadar_Sources::REPLAY === $source ) {
+			return;
+		}
+		// A storm that began before the yes is not reported.
+		if ( (int) ( $storm['started_minute'] ?? 0 ) * 60 < (int) self::status()['consent_at'] ) {
 			return;
 		}
 		$queue   = self::queue();
@@ -303,10 +310,10 @@ class BotStormRadar_Telemetry {
 		return [
 			__( 'A random install ID, made when you say yes (never your site address or name)', 'bot-storm-radar' ),
 			__( 'Versions: this plugin, WordPress and PHP, and which build of the plugin runs', 'bot-storm-radar' ),
-			__( 'Environment: where the counters live, and whether an object cache, a page cache, WooCommerce, multisite or a declared proxy is present; how many log sources there are; the last page cache verdict', 'bot-storm-radar' ),
+			__( 'Environment: where the counters live, and whether an object cache, a page cache, WooCommerce, multisite or a declared proxy is present; whether an undeclared proxy is suspected; how many log sources there are; the last page cache verdict', 'bot-storm-radar' ),
 			__( 'Detection settings: thresholds and timing, the ban mode, probe refusal, which optional checks are on, and the learned baseline', 'bot-storm-radar' ),
-			__( 'Counts for the last 24 hours: minutes recorded, requests, warning and storm minutes, 5xx and slow responses, requests refused by the gate, bans, would-be bans and bans lifted by hand', 'bot-storm-radar' ),
-			__( 'For each finished storm: when it started (to the minute), how long it lasted, its peak minute in numbers (score, distinct addresses and networks as counts, requests, the ratios and each signal\'s share), totals over the storm, requests per request class, search-bot claims by outcome, and how it ended', 'bot-storm-radar' ),
+			__( 'Counts since the last report, a day at most and never from before your yes: minutes recorded, requests, warning and storm minutes, 5xx and slow responses, requests refused by the gate, bans, would-be bans and bans lifted by hand', 'bot-storm-radar' ),
+			__( 'For each storm that started and finished after your yes: whether it was seen on the site or in a log, when it started (to the minute), how long it lasted, its peak minute in numbers (score; how many distinct addresses, networks and user-agent strings, as counts; how many addresses loaded pages and how many ran the beacon; requests; the ratios; each signal\'s share; the busiest request class), totals over the storm, requests per request class, search-bot claims by outcome, and how it ended (highest rung, ban mode, whether error pressure alone triggered it, re-triggers, how many minute rows the summary is built from)', 'bot-storm-radar' ),
 		];
 	}
 
@@ -337,8 +344,9 @@ class BotStormRadar_Telemetry {
 		$b     = BotStormRadar_Baseline::effective();
 		$cache = BotStormRadar_Cache_Sampler::last();
 
-		// The window ends now and starts at the last report, a day back at most.
-		$since   = max( $now - DAY_IN_SECONDS, (int) $status['last_ok'] );
+		// The window ends now and starts at the last report, a day back at most,
+		// and never before the yes.
+		$since   = max( $now - DAY_IN_SECONDS, (int) $status['last_ok'], (int) $status['consent_at'] );
 		$minutes = (int) max( 1, min( 1440, ceil( ( $now - $since ) / 60 ) ) );
 		$counts  = [ 'minutes' => 0, 'requests' => 0, 'warning_minutes' => 0, 'storm_minutes' => 0, 'err5' => 0, 'slow' => 0, 'refused' => 0, 'gate_probe' => 0, 'gate_ban' => 0 ];
 		foreach ( BotStormRadar_Storage::minutes_last( $minutes, BotStormRadar_Helpers::minute( $now ) - 1 ) as $row ) {
@@ -497,7 +505,7 @@ class BotStormRadar_Telemetry {
 	/**
 	 * Ask the receiver to forget this install, then withdraw consent. Reports
 	 * stop whatever the receiver answers; an unconfirmed deletion is kept and
-	 * retried by the daily hook.
+	 * retried by the daily hook, DELETE_TRIES times at most.
 	 *
 	 * @return bool Whether the receiver confirmed the deletion.
 	 */
@@ -505,7 +513,7 @@ class BotStormRadar_Telemetry {
 		$status = self::status();
 		$id     = '' !== $status['install_id'] ? $status['install_id'] : $status['delete_pending'];
 		$ok     = '' === $id || self::request_deletion( $id );
-		self::save_status( [ 'delete_pending' => $ok ? '' : $id ] );
+		self::save_status( [ 'delete_pending' => $ok ? '' : $id, 'delete_tries' => 0 ] );
 		self::set_consent( false );
 		return $ok;
 	}
@@ -519,9 +527,13 @@ class BotStormRadar_Telemetry {
 			return true;
 		}
 		if ( ! self::request_deletion( $id ) ) {
+			// Not for ever: after DELETE_TRIES the request is dropped, and the
+			// receiver forgets the install by itself a year after its last report.
+			$tries = (int) self::status()['delete_tries'] + 1;
+			self::save_status( $tries >= self::DELETE_TRIES ? [ 'delete_pending' => '', 'delete_tries' => 0 ] : [ 'delete_tries' => $tries ] );
 			return false;
 		}
-		self::save_status( [ 'delete_pending' => '' ] );
+		self::save_status( [ 'delete_pending' => '', 'delete_tries' => 0 ] );
 		return true;
 	}
 
