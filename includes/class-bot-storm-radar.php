@@ -94,6 +94,7 @@ class Bot_Storm_Radar {
 			require_once $dir . 'class-botstormradar-cli.php';
 			WP_CLI::add_command( 'bot-storm-radar', 'BotStormRadar_CLI' );
 			WP_CLI::add_command( 'bot-storm-radar source', 'BotStormRadar_CLI_Source' );
+			WP_CLI::add_command( 'bot-storm-radar telemetry', 'BotStormRadar_CLI_Telemetry' );
 		}
 	}
 
