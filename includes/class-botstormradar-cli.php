@@ -438,7 +438,7 @@ class BotStormRadar_CLI_Telemetry {
 			}
 		}
 		if ( '' !== $status['delete_pending'] ) {
-			WP_CLI::line( 'Deletion not confirmed yet for the earlier install ID ' . $status['delete_pending'] . '; asked again once a day.' );
+			WP_CLI::line( 'Deletion not confirmed yet for the earlier install ID ' . $status['delete_pending'] . '; asked again once a day, 30 times at most.' );
 		}
 	}
 
@@ -516,6 +516,6 @@ class BotStormRadar_CLI_Telemetry {
 			WP_CLI::success( 'Deleted at prowoos.com. Usage reports are off.' );
 			return;
 		}
-		WP_CLI::warning( 'Usage reports are off, but prowoos.com did not confirm the deletion. It is asked again once a day.' );
+		WP_CLI::warning( 'Usage reports are off, but prowoos.com did not confirm the deletion. It is asked again once a day, 30 times at most.' );
 	}
 }
