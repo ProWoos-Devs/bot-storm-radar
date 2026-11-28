@@ -145,6 +145,7 @@ Behind a page cache PHP sees mostly cache misses, so the site's "slow request" m
 - `botstormradar_known_classes( array $classes )` extends the fixed set of classes the metrics enumerate.
 - `botstormradar_cache_check_pages( array $pages )` changes the pages the page cache check requests, kind => URL. URLs off the site are dropped.
 - `botstormradar_cache_check_readers( array $readers )` adds cache headers, header name => callable returning `hit`, `miss`, `dynamic` or `bypass`.
+- `botstormradar_storm_ended( array $storm, string $source )` fires when a storm is over and the state is back to calm, with its start, end, peak and highest rung.
 - `botstormradar_actions( BotStormRadar_Actions[] $actions )` attaches implementations of the `BotStormRadar_Actions` interface, which later releases use for enforcement and export.
 
 ## Development
