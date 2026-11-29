@@ -363,7 +363,8 @@ class BotStormRadar_Telemetry {
 			'truncated'     => $span > self::MAX_ROWS,
 			'peak'          => self::peak( $storm, $rows[ $peak_m ] ?? null ),
 			'sum'           => $sum,
-			'classes'       => array_slice( $classes, 0, 12, true ),
+			// All of them: the names are the plugin's own fixed list.
+			'classes'       => $classes,
 			'bots'          => $bots,
 		];
 	}
