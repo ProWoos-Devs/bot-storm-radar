@@ -28,8 +28,9 @@ class BotStormRadar_Telemetry {
 	const PLUGIN_SLUG = 'bot-storm-radar';
 
 	/**
-	 * install_id, consent_at, last_sent, last_ok, last_code, last_error,
-	 * hand_unbans, delete_pending, delete_tries, delete_last. Not autoloaded.
+	 * install_id, consent_at, last_sent, last_cron, last_ok, last_code,
+	 * last_error, hand_unbans, delete_pending, delete_tries, delete_last,
+	 * delete_gave_up. Not autoloaded.
 	 */
 	const STATUS_OPTION = 'botstormradar_telemetry';
 
@@ -51,24 +52,50 @@ class BotStormRadar_Telemetry {
 	const MIN_AGE = 72000;
 
 	/**
+	 * Name of the lock around a send, a deletion and its daily retry. It is a
+	 * row in the plugin's lock table on every counter backend, see lock().
+	 */
+	const SEND_LOCK = 'telemetry_send';
+
+	/**
+	 * The service's privacy policy, linked where the question is asked.
+	 */
+	const POLICY_URL = 'https://prowoos.com/en/privacy-policy/';
+
+	/**
 	 * The plugin's own request classes, as BotStormRadar_Classifier ships them.
 	 */
 	const CLASSES = [ 'html', 'search', 'rest', 'xmlrpc', 'login', 'register', 'comment', 'admin-ajax', 'wc-ajax', 'checkout', 'cart', 'asset', '404', 'special', 'revision', 'probe', 'other' ];
 
 	/** Daily tries for a deletion the receiver has not confirmed, then it is dropped. */
 	const DELETE_TRIES = 30;
-	/** Install IDs that can wait for a confirmed deletion at once. */
-	const DELETE_IDS = 5;
 
 	/**
 	 * Minute rows are kept for 25 hours.
 	 */
 	const MAX_ROWS = 1500;
 
+	/**
+	 * Whether apply_consent() ran, so set_consent() can tell that a hook did it.
+	 *
+	 * @var bool
+	 */
+	private static $applied = false;
+
+	/**
+	 * Where lock() took the lock: the lock table, or the counter backend.
+	 *
+	 * @var bool
+	 */
+	private static $lock_in_table = true;
+
 	public static function init() {
 		add_action( 'botstormradar_storm_ended', [ __CLASS__, 'storm_ended' ], 10, 2 );
 		add_action( BotStormRadar_Client_IP::CRON_HOOK, [ __CLASS__, 'daily' ], 70, 0 );
 		add_action( 'update_option_' . Bot_Storm_Radar::OPTION_KEY, [ __CLASS__, 'settings_changed' ], 10, 2 );
+		// A site whose options row does not exist yet (a subsite after network
+		// activation) saves through add_option().
+		add_action( 'add_option_' . Bot_Storm_Radar::OPTION_KEY, [ __CLASS__, 'settings_added' ], 10, 2 );
 	}
 
 	// ── Consent ─────────────────────────────────────────────────────
@@ -102,12 +129,43 @@ class BotStormRadar_Telemetry {
 	 * @param bool $yes
 	 */
 	public static function set_consent( $yes ) {
+		// The settings as they are in the database now, not as this process
+		// loaded them: another save may have happened meanwhile.
+		self::fresh();
 		$stored = get_option( Bot_Storm_Radar::OPTION_KEY, [] );
 		$opts   = wp_parse_args( is_array( $stored ) ? $stored : [], Bot_Storm_Radar::get_default_options() );
+		$was    = self::normalize_consent( $opts['telemetry_consent'] );
 		$opts['telemetry_consent'] = $yes ? 'yes' : 'no';
+		self::$applied             = false;
 		update_option( Bot_Storm_Radar::OPTION_KEY, $opts );
 		BotStormRadar_Helpers::flush_options();
-		self::apply_consent( $opts['telemetry_consent'] );
+		if ( ! self::$applied ) {
+			// The stored value did not change, so no hook ran.
+			self::apply_consent( $opts['telemetry_consent'], 'yes' === $was );
+		}
+	}
+
+	/**
+	 * Read the answer and the status from the database again. A long cron or
+	 * WP-CLI process holds the copy it loaded at its start, and the
+	 * administrator may have said no, or asked for a deletion, since then.
+	 */
+	private static function fresh() {
+		foreach ( [ 'alloptions', 'notoptions', Bot_Storm_Radar::OPTION_KEY, self::STATUS_OPTION, self::QUEUE_OPTION ] as $key ) {
+			wp_cache_delete( $key, 'options' );
+		}
+		BotStormRadar_Helpers::flush_options();
+	}
+
+	/**
+	 * Consent is yes and the install ID is missing (the status option was
+	 * lost or damaged): make a new ID, and the reported time starts now.
+	 */
+	public static function ensure_id() {
+		self::fresh();
+		if ( self::enabled() ) {
+			self::apply_consent( 'yes', true );
+		}
 	}
 
 	/**
@@ -115,7 +173,15 @@ class BotStormRadar_Telemetry {
 	 * @param mixed $new
 	 */
 	public static function settings_changed( $old, $new ) {
-		self::apply_consent( self::normalize_consent( is_array( $new ) ? ( $new['telemetry_consent'] ?? '' ) : '' ) );
+		self::apply_consent( self::normalize_consent( is_array( $new ) ? ( $new['telemetry_consent'] ?? '' ) : '' ), 'yes' === self::normalize_consent( is_array( $old ) ? ( $old['telemetry_consent'] ?? '' ) : '' ) );
+	}
+
+	/**
+	 * @param string $option
+	 * @param mixed  $value
+	 */
+	public static function settings_added( $option, $value ) {
+		self::apply_consent( self::normalize_consent( is_array( $value ) ? ( $value['telemetry_consent'] ?? '' ) : '' ), false );
 	}
 
 	/**
@@ -123,19 +189,39 @@ class BotStormRadar_Telemetry {
 	 * summaries, so a later yes starts under a new ID with nothing carried over.
 	 *
 	 * @param string $consent
+	 * @param bool   $was_yes Whether the answer was yes before. A yes that
+	 *                        follows anything else always starts a new ID,
+	 *                        also when an old one is still stored.
 	 */
-	private static function apply_consent( $consent ) {
-		$status = self::status();
+	private static function apply_consent( $consent, $was_yes ) {
+		self::$applied = true;
+		$status        = self::status();
 		if ( 'yes' === $consent ) {
-			if ( '' === $status['install_id'] ) {
+			if ( $was_yes && '' === $status['install_id'] ) {
+				// The ID went missing. Before a new one is made, the answer is
+				// read once more: it may have just become a no.
+				self::fresh();
+				if ( ! self::enabled() ) {
+					return;
+				}
+			}
+			if ( ! $was_yes || '' === $status['install_id'] ) {
 				// The count of bans lifted by hand starts at consent, and so does
 				// everything else a report covers.
-				self::save_status( [ 'install_id' => bin2hex( random_bytes( 16 ) ), 'consent_at' => time(), 'hand_unbans' => (int) get_option( BotStormRadar_Bans::HAND_UNBANS_OPTION, 0 ) ] );
+				self::save_status( [ 'install_id' => bin2hex( random_bytes( 16 ) ), 'consent_at' => time(), 'last_sent' => 0, 'last_cron' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '', 'hand_unbans' => (int) get_option( BotStormRadar_Bans::HAND_UNBANS_OPTION, 0 ), 'delete_gave_up' => 0 ] );
+				if ( ! $was_yes ) {
+					delete_option( self::QUEUE_OPTION );
+				}
+			} elseif ( (int) $status['consent_at'] <= 0 ) {
+				// A yes given under 0.8.0, which kept no time for it: the
+				// reported time starts now.
+				self::save_status( [ 'consent_at' => time() ] );
+				delete_option( self::QUEUE_OPTION );
 			}
 			return;
 		}
 		if ( '' !== $status['install_id'] ) {
-			self::save_status( [ 'install_id' => '', 'consent_at' => 0, 'last_sent' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '' ] );
+			self::save_status( [ 'install_id' => '', 'consent_at' => 0, 'last_sent' => 0, 'last_cron' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '' ] );
 		}
 		delete_option( self::QUEUE_OPTION );
 	}
@@ -143,15 +229,18 @@ class BotStormRadar_Telemetry {
 	// ── Status ──────────────────────────────────────────────────────
 
 	/**
-	 * @return array install_id, consent_at, last_sent, last_ok, last_code, last_error, hand_unbans, delete_pending, delete_tries, delete_last
+	 * @return array install_id, consent_at, last_sent, last_cron, last_ok, last_code, last_error, hand_unbans, delete_pending, delete_tries, delete_last, delete_gave_up
 	 */
 	public static function status() {
+		// Never this process's cached copy: another request may have written it.
+		wp_cache_delete( self::STATUS_OPTION, 'options' );
 		$s = get_option( self::STATUS_OPTION, [] );
-		$s = wp_parse_args( is_array( $s ) ? $s : [], [ 'install_id' => '', 'consent_at' => 0, 'last_sent' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '', 'hand_unbans' => 0, 'delete_pending' => '', 'delete_tries' => 0, 'delete_last' => 0 ] );
+		$s = wp_parse_args( is_array( $s ) ? $s : [], [ 'install_id' => '', 'consent_at' => 0, 'last_sent' => 0, 'last_cron' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '', 'hand_unbans' => 0, 'delete_pending' => '', 'delete_tries' => 0, 'delete_last' => 0, 'delete_gave_up' => 0 ] );
 		$s['install_id'] = is_string( $s['install_id'] ) && preg_match( '/^[a-f0-9]{32}$/', $s['install_id'] ) ? $s['install_id'] : '';
 		// Usually one ID; several, comma-separated, when a later deletion failed
-		// while an earlier one was still waiting.
-		$s['delete_pending'] = is_string( $s['delete_pending'] ) && preg_match( '/^[a-f0-9]{32}(,[a-f0-9]{32}){0,' . ( self::DELETE_IDS - 1 ) . '}$/', $s['delete_pending'] ) ? $s['delete_pending'] : '';
+		// while an earlier one was still waiting. Each takes a yes and a Delete
+		// my data by an administrator, so the list stays short by itself.
+		$s['delete_pending'] = is_string( $s['delete_pending'] ) && preg_match( '/^[a-f0-9]{32}(,[a-f0-9]{32})*$/', $s['delete_pending'] ) ? $s['delete_pending'] : '';
 		return $s;
 	}
 
@@ -175,6 +264,7 @@ class BotStormRadar_Telemetry {
 	 * @return array[] Oldest first.
 	 */
 	public static function queue() {
+		wp_cache_delete( self::QUEUE_OPTION, 'options' );
 		$q = get_option( self::QUEUE_OPTION, [] );
 		return is_array( $q ) ? array_values( $q ) : [];
 	}
@@ -186,7 +276,11 @@ class BotStormRadar_Telemetry {
 	 * @param string $source
 	 */
 	public static function storm_ended( $storm, $source = BotStormRadar_Sources::SITE ) {
-		if ( ! self::enabled() || ! is_array( $storm ) || BotStormRadar_Sources::REPLAY === $source ) {
+		if ( ! is_array( $storm ) || BotStormRadar_Sources::REPLAY === $source ) {
+			return;
+		}
+		self::ensure_id();
+		if ( ! self::enabled() ) {
 			return;
 		}
 		// A storm that began before the yes is not reported.
@@ -319,9 +413,9 @@ class BotStormRadar_Telemetry {
 			__( 'A random install ID, made when you say yes (never your site address or name), and the plugin\'s name', 'bot-storm-radar' ),
 			__( 'Versions: this plugin, WordPress and PHP, and which build of the plugin runs', 'bot-storm-radar' ),
 			__( 'Environment: where the counters live, and whether an object cache, a page cache, WooCommerce, multisite or a declared proxy is present; whether an undeclared proxy is suspected; how many log sources there are; the last page cache verdict', 'bot-storm-radar' ),
-			__( 'Detection settings: thresholds and timing, the ban mode, probe refusal, which optional checks are on, and the learned baseline', 'bot-storm-radar' ),
-			__( 'Counts since the last report, a day at most and never from before your yes: minutes recorded, requests, warning and storm minutes, 5xx and slow responses, requests refused by the web server and by the gate, bans, would-be bans, bans lifted by hand, how many hours the counts cover and how many storm summaries follow', 'bot-storm-radar' ),
-			__( 'For each storm that started and finished after your yes: whether it was seen on the site or in a log, when it started (to the minute), how long it lasted in storm and until calm, how long it took to peak, its peak minute in numbers (score; how many distinct addresses, networks and user-agent strings, as counts; how many addresses loaded pages and how many ran the beacon; requests; the ratios; volume against the baseline and the volume gate; each signal\'s share; the busiest request class), totals over the storm, requests per request class (a class added by your own code counts as "other"), search-bot claims by outcome, and how it ended (highest rung, ban mode, whether error pressure alone triggered it, re-triggers, how many minute rows the summary is built from and whether it was cut short)', 'bot-storm-radar' ),
+			__( 'Detection settings: thresholds and timing, the limits and length of address bans, the ban mode, probe refusal, whether the address list downloads, the search bot check and the daily page cache check are on, and the learned baseline', 'bot-storm-radar' ),
+			__( 'Counts since the last report that arrived, a day at most and never from before your yes: minutes recorded, requests, warning and storm minutes, 5xx and slow responses, requests refused by the web server and by the gate, bans and would-be bans (each counted up to 200), how many hours the counts cover and how many storm summaries follow; also the bans lifted by hand since then, which is not cut to a day', 'bot-storm-radar' ),
+			__( 'For each storm that started and finished after your yes: whether it was seen on the site or in a log, when it started (to the minute), how long it lasted in storm and until calm, how long it took to peak, its peak minute in numbers (score; how many distinct addresses, networks and user-agent strings, as counts; how many addresses loaded pages and how many ran the beacon; requests; the ratios; volume against the baseline and the volume gate; each signal\'s share; the request class the concentration signal points at (the busiest among search, login, REST, cart, checkout, missing pages and the like, never ordinary pages or assets)), totals over the storm, requests per request class (a class added by your own code counts as "other"), search-bot claims by outcome, and how it ended (highest rung, ban mode, whether error pressure alone triggered it, re-triggers, how many minute rows the summary is built from and whether it was cut short)', 'bot-storm-radar' ),
 		];
 	}
 
@@ -425,12 +519,13 @@ class BotStormRadar_Telemetry {
 	 * not fit wait for the next report.
 	 *
 	 * @param int|null $now
-	 * @return array {body: string, storms: int} Empty body without consent.
+	 * @return array {body: string, storms: int, sent: array[]} Empty body without consent.
 	 */
 	public static function body( $now = null ) {
+		self::ensure_id();
 		$id = self::install_id();
 		if ( '' === $id ) {
-			return [ 'body' => '', 'storms' => 0 ];
+			return [ 'body' => '', 'storms' => 0, 'sent' => [] ];
 		}
 		$payload = self::payload( $now );
 		do {
@@ -442,7 +537,7 @@ class BotStormRadar_Telemetry {
 				'payload'    => $payload,
 			] );
 		} while ( strlen( $body ) > self::MAX_BYTES && null !== array_pop( $payload['storms'] ) );
-		return [ 'body' => $body, 'storms' => count( $payload['storms'] ) ];
+		return [ 'body' => $body, 'storms' => count( $payload['storms'] ), 'sent' => $payload['storms'] ];
 	}
 
 	/**
@@ -454,6 +549,8 @@ class BotStormRadar_Telemetry {
 	 * @return string
 	 */
 	private static function class_name( $name ) {
+		// PHP turns the array key '404' into an integer.
+		$name = is_int( $name ) ? (string) $name : $name;
 		return is_string( $name ) && in_array( $name, self::CLASSES, true ) ? $name : 'other';
 	}
 
@@ -463,11 +560,14 @@ class BotStormRadar_Telemetry {
 	 * @param int|null $now
 	 */
 	public static function daily( $now = null ) {
-		$now = is_numeric( $now ) ? (int) $now : time();
-		// A deletion the receiver has not confirmed is retried here only, with
-		// or without consent: once a day, never from a send on request.
-		self::retry_pending_deletion( $now );
-		self::send( false, $now );
+		$given = is_numeric( $now );
+		self::fresh();
+		// A deletion the receiver has not confirmed is retried here, with or
+		// without consent, once a day, and never from a send on request. A new
+		// Delete my data asks again for every ID still waiting.
+		self::retry_pending_deletion( $given ? (int) $now : time() );
+		// The time is taken again: the retry may have waited on the service.
+		self::send( false, $given ? (int) $now : time() );
 	}
 
 	/**
@@ -479,36 +579,115 @@ class BotStormRadar_Telemetry {
 	 */
 	public static function send( $force = false, $now = null ) {
 		$now = null === $now ? time() : (int) $now;
+		self::ensure_id();
 		if ( ! self::enabled() ) {
 			return null;
 		}
-		$status = self::status();
-		if ( ! $force && $now - (int) $status['last_sent'] < self::MIN_AGE ) {
+		// A send on request is the administrator's own: it is not held back and
+		// does not count as the daily one.
+		if ( $force ) {
+			// Under the same lock as the daily send and Delete my data, so a
+			// deletion never overlaps a report on its way.
+			if ( ! self::lock( 12 ) ) {
+				self::save_status( [ 'last_sent' => $now, 'last_code' => 0, 'last_error' => __( 'Another report or a deletion was under way. Try again in a moment.', 'bot-storm-radar' ) ] );
+				return false;
+			}
+			try {
+				self::fresh();
+				return self::enabled() ? self::send_now( $now, false ) : null;
+			} finally {
+				self::unlock();
+			}
+		}
+		if ( ! self::cron_due( $now ) ) {
 			return null;
+		}
+		// One daily send at a time: two runs at the same moment would both
+		// pass the age check, so it is asked again once the lock is held.
+		if ( ! self::lock( 0 ) ) {
+			return null;
+		}
+		try {
+			// Asked again under the lock: the answer and the time of the last
+			// daily send, both from the database.
+			self::fresh();
+			return self::enabled() && self::cron_due( $now ) ? self::send_now( $now, true ) : null;
+		} finally {
+			self::unlock();
+		}
+	}
+
+	/**
+	 * Whether the daily send is due: the last try by the daily hook, received
+	 * or not, is at least MIN_AGE old. A last try that lies in the future (the
+	 * clock was set back) is moved to now, so the wait is MIN_AGE from here.
+	 *
+	 * @param int $now
+	 * @return bool
+	 */
+	private static function cron_due( $now ) {
+		$age = $now - (int) self::status()['last_cron'];
+		if ( $age < 0 ) {
+			self::save_status( [ 'last_cron' => $now ] );
+			return false;
+		}
+		return $age >= self::MIN_AGE;
+	}
+
+	/**
+	 * @param int  $now
+	 * @param bool $cron Whether the daily hook sends it.
+	 * @return bool Whether the receiver took the report.
+	 */
+	private static function send_now( $now, $cron ) {
+		$changes = [ 'last_sent' => $now, 'last_code' => 0, 'last_error' => '' ];
+		if ( $cron ) {
+			// Noted before the request: a daily try counts whether or not the
+			// report arrives, so two are never less than MIN_AGE apart.
+			$changes['last_cron'] = $now;
+			self::save_status( [ 'last_cron' => $now ] );
 		}
 		$built = self::body( $now );
 		if ( '' === $built['body'] ) {
+			$changes['last_error'] = __( 'The report could not be built.', 'bot-storm-radar' );
+			self::save_status( $changes );
 			return false;
 		}
 		$response = self::post( $built['body'] );
-		$changes  = [ 'last_sent' => $now, 'last_code' => 0, 'last_error' => '' ];
 		if ( is_wp_error( $response ) ) {
-			$changes['last_error'] = substr( $response->get_error_message(), 0, 200 );
+			$changes['last_error'] = mb_substr( $response->get_error_message(), 0, 200 );
 			self::save_status( $changes );
 			return false;
 		}
 		$changes['last_code'] = (int) wp_remote_retrieve_response_code( $response );
-		if ( 200 !== $changes['last_code'] ) {
+		if ( ! self::accepted( $response ) ) {
+			if ( 200 === $changes['last_code'] ) {
+				// A 200 that is not the service's own answer.
+				$changes['last_code']  = 0;
+				$changes['last_error'] = __( 'The answer did not come from the service.', 'bot-storm-radar' );
+			}
 			self::save_status( $changes );
 			return false;
 		}
 		// Received: the summaries it carried leave the queue, and the next
 		// window starts here.
-		$changes['last_ok']     = $now;
+		$changes['last_ok'] = $now;
 		$changes['hand_unbans'] = (int) get_option( BotStormRadar_Bans::HAND_UNBANS_OPTION, 0 );
 		self::save_status( $changes );
-		if ( $built['storms'] > 0 ) {
-			update_option( self::QUEUE_OPTION, array_slice( self::queue(), $built['storms'] ), false );
+		if ( [] !== $built['sent'] ) {
+			// Exactly the summaries the report carried: a storm that ended
+			// while it was on its way stays, also when the queue was full.
+			$sent = array_map( 'md5', array_map( 'wp_json_encode', $built['sent'] ) );
+			$keep = [];
+			foreach ( self::queue() as $summary ) {
+				$at = array_search( md5( (string) wp_json_encode( $summary ) ), $sent, true );
+				if ( false === $at ) {
+					$keep[] = $summary;
+				} else {
+					unset( $sent[ $at ] );
+				}
+			}
+			update_option( self::QUEUE_OPTION, $keep, false );
 		}
 		return true;
 	}
@@ -522,10 +701,12 @@ class BotStormRadar_Telemetry {
 	 */
 	private static function post( $body ) {
 		return wp_remote_post( self::ENDPOINT, [
-			'timeout'    => 10,
-			'user-agent' => 'BotStormRadar/' . BOTSTORMRADAR_VERSION,
-			'headers'    => [ 'Content-Type' => 'application/json' ],
-			'body'       => $body,
+			'timeout'     => 10,
+			// An answer counts only when it is the service's own.
+			'redirection' => 0,
+			'user-agent'  => 'BotStormRadar/' . BOTSTORMRADAR_VERSION,
+			'headers'     => [ 'Content-Type' => 'application/json' ],
+			'body'        => $body,
 		] );
 	}
 
@@ -538,11 +719,32 @@ class BotStormRadar_Telemetry {
 	 * DELETE_TRIES times at most.
 	 *
 	 * @param int|null $now
-	 * @return bool|null Whether the receiver confirmed the deletion. Null when
-	 *                   there was no install ID to ask for, so no request was made.
+	 * @return bool|null|string Whether the receiver confirmed the deletion. Null
+	 *                          when there was no install ID to ask for, and
+	 *                          'waiting' when another send or deletion held the
+	 *                          lock: in both cases no request was made.
 	 */
 	public static function delete_remote( $now = null ) {
-		$now     = null === $now ? time() : (int) $now;
+		$now = null === $now ? time() : (int) $now;
+		// The lock a send holds: a report already on its way is let through
+		// first, so it cannot arrive after the deletion.
+		$locked = self::lock( 12 );
+		try {
+			return self::delete_locked( $now, $locked );
+		} finally {
+			if ( $locked ) {
+				self::unlock();
+			}
+		}
+	}
+
+	/**
+	 * @param int  $now
+	 * @param bool $locked Whether this process holds the lock.
+	 * @return bool|null|string As delete_remote().
+	 */
+	private static function delete_locked( $now, $locked ) {
+		self::fresh();
 		$status  = self::status();
 		$waiting = '' === $status['delete_pending'] ? [] : explode( ',', $status['delete_pending'] );
 		$ids     = $waiting;
@@ -558,17 +760,68 @@ class BotStormRadar_Telemetry {
 		// first request, so no report can go out under an ID while or after
 		// its deletion is asked for. An earlier ID still waiting keeps the
 		// tries it has used.
-		self::save_status( [ 'delete_pending' => implode( ',', array_slice( $ids, -self::DELETE_IDS ) ), 'delete_tries' => [] === $waiting ? 0 : (int) $status['delete_tries'], 'delete_last' => $now ] );
+		self::save_status( [ 'delete_pending' => implode( ',', $ids ), 'delete_tries' => [] === $waiting ? 0 : (int) $status['delete_tries'], 'delete_last' => $now, 'delete_gave_up' => 0 ] );
 		self::set_consent( false );
-		$left = [];
+		if ( ! $locked ) {
+			// A send did not finish in time. Nothing is asked now: the daily
+			// hook asks, after that report has arrived.
+			return 'waiting';
+		}
+		$done = [];
 		foreach ( $ids as $id ) {
-			if ( ! self::request_deletion( $id ) ) {
-				$left[] = $id;
+			if ( self::request_deletion( $id ) ) {
+				$done[] = $id;
 			}
 		}
-		$left = array_slice( $left, -self::DELETE_IDS );
-		self::save_status( [] === $left ? [ 'delete_pending' => '', 'delete_tries' => 0 ] : [ 'delete_pending' => implode( ',', $left ) ] );
-		return [] === $left;
+		return '' === self::confirmed( $done );
+	}
+
+	/**
+	 * Take the confirmed IDs off the waiting list as it is in the database
+	 * now, so an ID another request added meanwhile stays on it.
+	 *
+	 * @param string[] $done
+	 * @return string The list that still waits.
+	 */
+	private static function confirmed( array $done ) {
+		$pending = self::status()['delete_pending'];
+		$left    = implode( ',', array_diff( '' === $pending ? [] : explode( ',', $pending ), $done ) );
+		self::save_status( '' === $left ? [ 'delete_pending' => '', 'delete_tries' => 0 ] : [ 'delete_pending' => $left ] );
+		return $left;
+	}
+
+	/**
+	 * Release the lock this process took with lock().
+	 */
+	private static function unlock() {
+		if ( self::$lock_in_table ) {
+			BotStormRadar_Counters::db_unlock( self::SEND_LOCK );
+		} else {
+			BotStormRadar_Counters::delete( self::SEND_LOCK );
+		}
+	}
+
+	/**
+	 * Claim the lock around a send or a deletion.
+	 *
+	 * @param int $wait Seconds to keep trying; a request times out after 10.
+	 * @return bool
+	 */
+	private static function lock( $wait ) {
+		// A row in the plugin's lock table, shared by web requests and WP-CLI
+		// on every counter backend. While that table is missing (the database
+		// refused to create it) the counter backend's own lock stands in, which
+		// works with a persistent object cache too.
+		self::$lock_in_table = BotStormRadar_Bans::tables_exist();
+		for ( $i = 0; ; $i++ ) {
+			if ( self::$lock_in_table ? BotStormRadar_Counters::db_lock( self::SEND_LOCK, 300 ) : BotStormRadar_Counters::add_value( self::SEND_LOCK, 1, 300 ) ) {
+				return true;
+			}
+			if ( $i >= $wait ) {
+				return false;
+			}
+			sleep( 1 );
+		}
 	}
 
 	/**
@@ -583,28 +836,45 @@ class BotStormRadar_Telemetry {
 			return true;
 		}
 		// Once a day: the daily hook can fire again soon after a reschedule.
-		// A last try that lies in the future (the clock was set back) counts
-		// as old.
+		// A last try that lies in the future (the clock was set back) is moved
+		// to now, so the wait is MIN_AGE from here.
 		$age = $now - (int) $status['delete_last'];
-		if ( $age >= 0 && $age < self::MIN_AGE ) {
+		if ( $age < 0 ) {
+			self::save_status( [ 'delete_last' => $now ] );
 			return false;
 		}
-		self::save_status( [ 'delete_last' => $now ] );
-		$left = [];
-		foreach ( explode( ',', $pending ) as $id ) {
-			if ( ! self::request_deletion( $id ) ) {
-				$left[] = $id;
-			}
+		if ( $age < self::MIN_AGE ) {
+			return false;
 		}
-		if ( [] !== $left ) {
+		if ( ! self::lock( 0 ) ) {
+			return false;
+		}
+		try {
+			// Read again under the lock: another run may have just tried.
+			$status  = self::status();
+			$pending = $status['delete_pending'];
+			$age     = $now - (int) $status['delete_last'];
+			if ( '' === $pending || ( $age >= 0 && $age < self::MIN_AGE ) ) {
+				return '' === $pending;
+			}
+			self::save_status( [ 'delete_last' => $now ] );
+			$done = [];
+			foreach ( explode( ',', $pending ) as $id ) {
+				if ( self::request_deletion( $id ) ) {
+					$done[] = $id;
+				}
+			}
+			if ( '' === self::confirmed( $done ) ) {
+				return true;
+			}
 			// Not for ever: after DELETE_TRIES the request is dropped, and the
 			// receiver forgets the install by itself a year after its last report.
 			$tries = (int) self::status()['delete_tries'] + 1;
-			self::save_status( $tries >= self::DELETE_TRIES ? [ 'delete_pending' => '', 'delete_tries' => 0 ] : [ 'delete_pending' => implode( ',', $left ), 'delete_tries' => $tries ] );
+			self::save_status( $tries >= self::DELETE_TRIES ? [ 'delete_pending' => '', 'delete_tries' => 0, 'delete_gave_up' => 1 ] : [ 'delete_tries' => $tries ] );
 			return false;
+		} finally {
+			self::unlock();
 		}
-		self::save_status( [ 'delete_pending' => '', 'delete_tries' => 0 ] );
-		return true;
 	}
 
 	/**
@@ -613,6 +883,21 @@ class BotStormRadar_Telemetry {
 	 */
 	private static function request_deletion( $id ) {
 		$response = self::post( (string) wp_json_encode( [ 'install_id' => $id, 'plugin' => self::PLUGIN_SLUG, 'delete' => true ] ) );
-		return ! is_wp_error( $response ) && 200 === (int) wp_remote_retrieve_response_code( $response );
+		return self::accepted( $response );
+	}
+
+	/**
+	 * Whether the service took the request: status 200 and its own JSON
+	 * answer, `{"ok":true}`. A 200 from anything else in between is not one.
+	 *
+	 * @param array|WP_Error $response
+	 * @return bool
+	 */
+	private static function accepted( $response ) {
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return false;
+		}
+		$answer = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		return is_array( $answer ) && true === ( $answer['ok'] ?? null );
 	}
 }

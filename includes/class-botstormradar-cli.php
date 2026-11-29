@@ -425,6 +425,7 @@ class BotStormRadar_CLI_Telemetry {
 	 * @param array $assoc
 	 */
 	public function status( $args, $assoc ) {
+		BotStormRadar_Telemetry::ensure_id();
 		$consent = BotStormRadar_Telemetry::consent();
 		$status  = BotStormRadar_Telemetry::status();
 		WP_CLI::line( 'Usage reports: ' . ( 'yes' === $consent ? 'on' : ( 'no' === $consent ? 'off' : 'off (never asked)' ) ) );
@@ -438,20 +439,27 @@ class BotStormRadar_CLI_Telemetry {
 			}
 		}
 		if ( '' !== $status['delete_pending'] ) {
-			WP_CLI::line( 'Deletion not confirmed yet for the earlier install ID ' . $status['delete_pending'] . '; asked again once a day, 30 times at most.' );
+			WP_CLI::line( 'Deletion not confirmed yet for: ' . $status['delete_pending'] . '. Asked again once a day for each, 30 times at most.' );
+		} elseif ( (int) $status['delete_gave_up'] > 0 ) {
+			WP_CLI::line( 'prowoos.com has not confirmed every deletion asked for, and the plugin has stopped asking. The service deletes those reports by itself 365 days after the last one.' );
 		}
 	}
 
 	/**
 	 * Switch usage reports on. Makes a random install ID for this site.
 	 *
-	 * Once a day the plugin then sends a report in numbers to prowoos.com.
+	 * Once a day the plugin then sends a report of figures, settings and versions to prowoos.com.
 	 * `wp bot-storm-radar telemetry show` prints it.
 	 *
 	 * @param array $args
 	 * @param array $assoc
 	 */
 	public function on( $args, $assoc ) {
+		if ( BotStormRadar_Telemetry::enabled() ) {
+			BotStormRadar_Telemetry::ensure_id();
+			WP_CLI::success( 'Usage reports are already on. Install ID ' . BotStormRadar_Telemetry::install_id() . '.' );
+			return;
+		}
 		BotStormRadar_Telemetry::set_consent( true );
 		WP_CLI::success( 'Usage reports are on. Install ID ' . BotStormRadar_Telemetry::install_id() . '. The first report goes out with the next daily run.' );
 	}
@@ -463,9 +471,14 @@ class BotStormRadar_CLI_Telemetry {
 	 * @param array $assoc
 	 */
 	public function off( $args, $assoc ) {
+		$had_id = '' !== BotStormRadar_Telemetry::status()['install_id'];
 		BotStormRadar_Telemetry::set_consent( false );
 		if ( '' !== BotStormRadar_Telemetry::status()['delete_pending'] ) {
-			WP_CLI::success( 'Usage reports are off and no report is sent. prowoos.com has not confirmed the deletion of an earlier install ID yet; that one request is repeated once a day, 30 times at most.' );
+			WP_CLI::success( 'Usage reports are off and no report is sent. prowoos.com has not confirmed the deletion of every install ID that waits for it; the request is made once a day for each one still waiting, 30 times at most.' );
+			return;
+		}
+		if ( ! $had_id ) {
+			WP_CLI::success( 'Usage reports are off. Nothing is sent.' );
 			return;
 		}
 		WP_CLI::success( 'Usage reports are off. Nothing is sent. The install ID is deleted here; reports already sent stay at prowoos.com until a year after the last one.' );
@@ -518,13 +531,17 @@ class BotStormRadar_CLI_Telemetry {
 	public function delete( $args, $assoc ) {
 		$deleted = BotStormRadar_Telemetry::delete_remote();
 		if ( null === $deleted ) {
-			WP_CLI::warning( 'Usage reports are off. No install ID is stored on this site, so no deletion was requested from prowoos.com.' );
+			WP_CLI::warning( 'Usage reports are off. No install ID is stored on this site, so this request asked prowoos.com for nothing. If you used Delete my data a moment ago, that request has already been answered.' );
 			return;
 		}
-		if ( $deleted ) {
+		if ( 'waiting' === $deleted ) {
+			WP_CLI::warning( 'Usage reports are off. Another report or deletion was still under way, so prowoos.com has not been asked yet. It is asked with one of the next daily runs, and then once a day for each install ID still waiting, 30 times at most.' );
+			return;
+		}
+		if ( true === $deleted ) {
 			WP_CLI::success( 'Deleted at prowoos.com. Usage reports are off.' );
 			return;
 		}
-		WP_CLI::warning( 'Usage reports are off, but prowoos.com did not confirm the deletion. It is asked again once a day, 30 times at most.' );
+		WP_CLI::warning( 'Usage reports are off, but prowoos.com has not confirmed every deletion asked for. It is asked again once a day for each install ID still waiting, 30 times at most.' );
 	}
 }

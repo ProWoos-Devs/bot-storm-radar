@@ -2,7 +2,7 @@
 
 ![Bot Storm Radar](assets/banner-1544x500.png)
 
-[![Version](https://img.shields.io/badge/Version-0.8.0-red.svg)](https://github.com/ProWoos-Devs/bot-storm-radar/releases)
+[![Version](https://img.shields.io/badge/Version-0.8.1-red.svg)](https://github.com/ProWoos-Devs/bot-storm-radar/releases)
 [![WordPress](https://img.shields.io/badge/WordPress-6.0+-blue.svg)](https://wordpress.org/)
 [![PHP Version](https://img.shields.io/badge/PHP-7.4+-purple.svg)](https://php.net/)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-green.svg)](https://www.gnu.org/licenses/gpl-2.0.html)
@@ -11,7 +11,7 @@
 
 Since 0.2 it also protects. A gate that runs before WordPress refuses requests for files only scanners ask for (`.env`, `.git`, backups, other applications' admin pages), and a single address that keeps probing or asking for missing pages can be banned for a while. Address bans start in observe mode: they are listed, nobody is refused, until you switch them on.
 
-> **Current Version: 0.8.0** | **Released: November 28, 2026**
+> **Current Version: 0.8.1** | **Released: November 29, 2026**
 
 ## Why
 
@@ -60,6 +60,8 @@ Banning addresses does not help against a swarm, because each address makes only
 Storm mode with the Cloudflare exporter and the challenge, the other exporters (CrowdSec, fail2ban, web-server include), health signals for a database that is down, a capacity estimate, multisite. See the roadmap in the design document.
 
 ## Usage reports (opt-in)
+
+A swarm rarely visits one site, and each site sees only its own slice of it. Reports from many sites show storms arriving in the same minutes with the same shape, and that is what the weights of the storm score and the default thresholds of later versions are chosen from. A later version can only be checked against storms that were reported, so a site that sends reports makes sure the kind of storm it receives is among them. A report holds numbers about a storm, never an address, a network or a user agent, so it cannot name an attacker, and it does not hold your site's address or name.
 
 Off unless you switch them on. The plugin asks once on its own page; the switch is **Usage reports** on the Settings tab, or `wp bot-storm-radar telemetry on`. With a yes it sends one report a day from WordPress cron to `https://prowoos.com/wp-json/prowoos-telemetry/v1/report`, so that storms can be compared across sites and the default thresholds tuned from real ones. Before a yes nothing is sent and nothing is collected for a report.
 
