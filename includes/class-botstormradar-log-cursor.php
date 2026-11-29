@@ -56,7 +56,7 @@ class BotStormRadar_Log_Cursor {
 	 *
 	 * @var array Segments to read in order: [ file, inode, offset ].
 	 */
-	private $segments = [];
+	private $segments = array();
 
 	/**
 	 * Index of the segment being read.
@@ -88,9 +88,12 @@ class BotStormRadar_Log_Cursor {
 	 */
 	public function __construct( $path, array $saved, $from_start = false ) {
 		$this->path   = (string) $path;
-		$this->commit = [ 'ino' => (int) ( $saved['ino'] ?? 0 ), 'pos' => (int) ( $saved['pos'] ?? 0 ) ];
+		$this->commit = array(
+			'ino' => (int) ( $saved['ino'] ?? 0 ),
+			'pos' => (int) ( $saved['pos'] ?? 0 ),
+		);
 		if ( $from_start ) {
-			$this->segments = [ [ $this->path, 0, 0 ] ];
+			$this->segments = array( array( $this->path, 0, 0 ) );
 			return;
 		}
 		clearstatcache();
@@ -104,7 +107,7 @@ class BotStormRadar_Log_Cursor {
 			// yet. Read it from the start; on a source's first run
 			// skip_to_end() moves it to the end instead.
 			$this->event    = 'new';
-			$this->segments = [ [ $this->path, (int) $st['ino'], 0 ] ];
+			$this->segments = array( array( $this->path, (int) $st['ino'], 0 ) );
 			return;
 		}
 		if ( (int) $st['ino'] === $this->commit['ino'] ) {
@@ -113,17 +116,17 @@ class BotStormRadar_Log_Cursor {
 				$pos         = 0;
 				$this->event = 'truncated';
 			}
-			$this->segments = [ [ $this->path, (int) $st['ino'], $pos ] ];
+			$this->segments = array( array( $this->path, (int) $st['ino'], $pos ) );
 			return;
 		}
 		$rotated = @stat( $this->path . '.1' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		if ( false !== $rotated && (int) $rotated['ino'] === $this->commit['ino'] ) {
 			$this->event    = 'rotated';
-			$this->segments = [ [ $this->path . '.1', (int) $rotated['ino'], $this->commit['pos'] ], [ $this->path, (int) $st['ino'], 0 ] ];
+			$this->segments = array( array( $this->path . '.1', (int) $rotated['ino'], $this->commit['pos'] ), array( $this->path, (int) $st['ino'], 0 ) );
 			return;
 		}
 		$this->event    = 'gap';
-		$this->segments = [ [ $this->path, (int) $st['ino'], 0 ] ];
+		$this->segments = array( array( $this->path, (int) $st['ino'], 0 ) );
 	}
 
 	/**
@@ -135,9 +138,12 @@ class BotStormRadar_Log_Cursor {
 		clearstatcache();
 		$st = @stat( $this->path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		if ( false !== $st ) {
-			$this->commit = [ 'ino' => (int) $st['ino'], 'pos' => (int) $st['size'] ];
+			$this->commit = array(
+				'ino' => (int) $st['ino'],
+				'pos' => (int) $st['size'],
+			);
 		}
-		$this->segments = [];
+		$this->segments = array();
 		$this->head     = null;
 	}
 
@@ -155,7 +161,10 @@ class BotStormRadar_Log_Cursor {
 			if ( false === $line || "\n" !== substr( $line, -1 ) ) {
 				// End of this segment, or a line nginx is still writing: leave
 				// it for the next run.
-				$this->commit = [ 'ino' => $this->segments[ $this->seg ][1], 'pos' => (int) $start ];
+				$this->commit = array(
+					'ino' => $this->segments[ $this->seg ][1],
+					'pos' => (int) $start,
+				);
 				if ( $this->seg < count( $this->segments ) - 1 ) {
 					$this->close();
 					continue;
@@ -163,9 +172,9 @@ class BotStormRadar_Log_Cursor {
 				return;
 			}
 			$this->bytes += strlen( $line );
-			$p = BotStormRadar_Log_Line::parse( $line );
+			$p            = BotStormRadar_Log_Line::parse( $line );
 			if ( null === $p ) {
-				$this->bad++;
+				++$this->bad;
 				continue;
 			}
 			$p['ino']   = $this->segments[ $this->seg ][1];
@@ -182,7 +191,10 @@ class BotStormRadar_Log_Cursor {
 	 */
 	public function commit_point() {
 		if ( null !== $this->head ) {
-			return [ 'ino' => (int) $this->head['ino'], 'pos' => (int) $this->head['pos'] ];
+			return array(
+				'ino' => (int) $this->head['ino'],
+				'pos' => (int) $this->head['pos'],
+			);
 		}
 		return $this->commit;
 	}
@@ -207,10 +219,10 @@ class BotStormRadar_Log_Cursor {
 	private function open_next_segment() {
 		$last = count( $this->segments ) - 1;
 		while ( $this->seg < $last ) {
-			$this->seg++;
+			++$this->seg;
 			list( $file, , $pos ) = $this->segments[ $this->seg ];
-			$open = '.gz' === substr( $file, -3 ) ? 'compress.zlib://' . $file : $file;
-			$fh   = @fopen( $open, 'rb' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
+			$open                 = '.gz' === substr( $file, -3 ) ? 'compress.zlib://' . $file : $file;
+			$fh                   = @fopen( $open, 'rb' ); // phpcs:ignore WordPress.PHP.NoSilencedErrors, WordPress.WP.AlternativeFunctions
 			if ( false === $fh ) {
 				continue;
 			}

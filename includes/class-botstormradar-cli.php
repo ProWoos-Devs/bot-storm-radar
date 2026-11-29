@@ -50,7 +50,7 @@ class BotStormRadar_CLI {
 				$failed = true;
 				continue;
 			}
-			foreach ( $sum['transitions'] ?? [] as $t ) {
+			foreach ( $sum['transitions'] ?? array() as $t ) {
 				/* translators: 1: log source id, 2: previous storm state, 3: new storm state, 4: date and time, 5: storm score, 6: explanation sentence */
 				WP_CLI::log( sprintf( __( '%1$s: %2$s -> %3$s at %4$s UTC, score %5$d. %6$s', 'bot-storm-radar' ), $id, $t['from'], $t['to'], gmdate( 'Y-m-d H:i', $t['minute'] * 60 ), $t['score'], $t['explanation'] ) );
 			}
@@ -60,21 +60,23 @@ class BotStormRadar_CLI {
 			/* translators: %s: files and what happened to them, such as "access.log rotated" */
 			$files   = empty( $sum['events'] ) ? '' : sprintf( __( ', files: %s', 'bot-storm-radar' ), self::events( $sum['events'] ) );
 			$stopped = empty( $sum['stopped'] ) ? '' : __( ', stopped at the read budget', 'bot-storm-radar' );
-			WP_CLI::log( sprintf(
+			WP_CLI::log(
+				sprintf(
 				/* translators: 1: log source id, 2: run status, 3: minutes stored, 4: log lines read, 5: size read, 6: late lines, 7: unparsed lines, 8: refused requests, 9: optional ", files: ..." part, 10: optional ", stopped at the read budget" part, 11: milliseconds */
-				__( '%1$s: %2$s, %3$d minutes, %4$d lines, %5$s read, %6$d late, %7$d unparsed, %8$d refused%9$s%10$s, %11$d ms.', 'bot-storm-radar' ),
-				$id,
-				$sum['status'],
-				(int) ( $sum['minutes'] ?? 0 ),
-				(int) ( $sum['lines'] ?? 0 ),
-				size_format( (int) ( $sum['bytes'] ?? 0 ) ),
-				(int) ( $sum['late'] ?? 0 ),
-				(int) ( $sum['bad'] ?? 0 ),
-				(int) ( $sum['refused'] ?? 0 ),
-				$files,
-				$stopped,
-				$ms
-			) );
+					__( '%1$s: %2$s, %3$d minutes, %4$d lines, %5$s read, %6$d late, %7$d unparsed, %8$d refused%9$s%10$s, %11$d ms.', 'bot-storm-radar' ),
+					$id,
+					$sum['status'],
+					(int) ( $sum['minutes'] ?? 0 ),
+					(int) ( $sum['lines'] ?? 0 ),
+					size_format( (int) ( $sum['bytes'] ?? 0 ) ),
+					(int) ( $sum['late'] ?? 0 ),
+					(int) ( $sum['bad'] ?? 0 ),
+					(int) ( $sum['refused'] ?? 0 ),
+					$files,
+					$stopped,
+					$ms
+				)
+			);
 		}
 		if ( $failed ) {
 			WP_CLI::halt( 1 );
@@ -155,7 +157,7 @@ class BotStormRadar_CLI {
 		if ( empty( $assoc['profile'] ) ) {
 			WP_CLI::error( __( 'Give --profile=mediawiki|wordpress, or --gate.', 'bot-storm-radar' ) );
 		}
-		$baseline = isset( $assoc['baseline-ips'] ) ? [ 'ips_median' => (float) $assoc['baseline-ips'] ] : null;
+		$baseline = isset( $assoc['baseline-ips'] ) ? array( 'ips_median' => (float) $assoc['baseline-ips'] ) : null;
 		$t0       = microtime( true );
 		$sum      = BotStormRadar_Log_Source::replay( BotStormRadar_Sources::REPLAY, $assoc['profile'], $args, $baseline );
 		$ms       = (int) round( ( microtime( true ) - $t0 ) * 1000 );
@@ -183,10 +185,13 @@ class BotStormRadar_CLI {
 		}
 
 		$scores = $sum['scores'];
-		uasort( $scores, function ( $a, $b ) {
-			$by_score = $b[0] <=> $a[0];
-			return 0 !== $by_score ? $by_score : $b[1] <=> $a[1];
-		} );
+		uasort(
+			$scores,
+			function ( $a, $b ) {
+				$by_score = $b[0] <=> $a[0];
+				return 0 !== $by_score ? $by_score : $b[1] <=> $a[1];
+			}
+		);
 		WP_CLI::log( '' );
 		WP_CLI::log( __( 'Highest-scoring minutes (UTC, score, addresses, requests):', 'bot-storm-radar' ) );
 		foreach ( array_slice( $scores, 0, max( 1, (int) $assoc['top'] ), true ) as $m => $s ) {
@@ -209,11 +214,14 @@ class BotStormRadar_CLI {
 	 */
 	private function replay_gate( $args, $assoc ) {
 		$t0  = microtime( true );
-		$s   = BotStormRadar_Gate_Replay::run( $args, [
-			'root'        => $assoc['root'] ?? '',
-			'home'        => $assoc['home'] ?? '',
-			'verify_bots' => ! empty( $assoc['verify-bots'] ),
-		] );
+		$s   = BotStormRadar_Gate_Replay::run(
+			$args,
+			array(
+				'root'        => $assoc['root'] ?? '',
+				'home'        => $assoc['home'] ?? '',
+				'verify_bots' => ! empty( $assoc['verify-bots'] ),
+			)
+		);
 		$ms  = (int) round( ( microtime( true ) - $t0 ) * 1000 );
 		$set = BotStormRadar_Trips::settings();
 		$pct = function ( $a, $b ) {
@@ -230,7 +238,7 @@ class BotStormRadar_CLI {
 		WP_CLI::log( sprintf( __( 'Static files served by the web server: %d.', 'bot-storm-radar' ), $s['static'] ) );
 		/* translators: %d: number of requests */
 		WP_CLI::log( sprintf( __( 'Reached PHP: %d.', 'bot-storm-radar' ), $s['php'] ) );
-		$cls = [];
+		$cls = array();
 		foreach ( $s['probe_classes'] as $c => $n ) {
 			$cls[] = $c . ' ' . $n;
 		}
@@ -270,7 +278,7 @@ class BotStormRadar_CLI {
 	 * @return string
 	 */
 	private static function events( array $events ) {
-		$out = [];
+		$out = array();
 		foreach ( $events as $path => $e ) {
 			$out[] = basename( $path ) . ' ' . $e;
 		}
@@ -281,7 +289,8 @@ class BotStormRadar_CLI {
 /**
  * Define the log sources Bot Storm Radar reads.
  */
-class BotStormRadar_CLI_Source { // phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- the two WP-CLI command classes are registered together.
+class BotStormRadar_CLI_Source {
+ // phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- the two WP-CLI command classes are registered together.
 
 	/**
 	 * Add or update a log source.
@@ -354,13 +363,16 @@ class BotStormRadar_CLI_Source { // phpcs:ignore Generic.Files.OneObjectStructur
 			}
 			$alert_to = implode( ', ', $valid );
 		}
-		BotStormRadar_Log_Source::save( $id, [
-			'label'    => $assoc['label'] ?? ( $existing['label'] ?? ucfirst( $id ) ),
-			'profile'  => $assoc['profile'],
-			'logs'     => $logs,
-			'alert_to' => $alert_to,
-			'created'  => $existing['created'] ?? time(),
-		] );
+		BotStormRadar_Log_Source::save(
+			$id,
+			array(
+				'label'    => $assoc['label'] ?? ( $existing['label'] ?? ucfirst( $id ) ),
+				'profile'  => $assoc['profile'],
+				'logs'     => $logs,
+				'alert_to' => $alert_to,
+				'created'  => $existing['created'] ?? time(),
+			)
+		);
 		if ( null === $existing ) {
 			/* translators: 1: log source id, 2: number of log files */
 			$done = _n( 'Added source "%1$s" with %2$d log file.', 'Added source "%1$s" with %2$d log files.', count( $logs ), 'bot-storm-radar' );
@@ -379,11 +391,11 @@ class BotStormRadar_CLI_Source { // phpcs:ignore Generic.Files.OneObjectStructur
 	 * @subcommand list
 	 */
 	public function list_( $args, $assoc ) {
-		$rows = [];
+		$rows = array();
 		foreach ( BotStormRadar_Log_Source::all() as $id => $def ) {
 			$st     = BotStormRadar_Log_Source::state( $id );
 			$storm  = BotStormRadar_Storm::get_state( $id );
-			$rows[] = [
+			$rows[] = array(
 				'id'       => $id,
 				'label'    => $def['label'],
 				'profile'  => $def['profile'],
@@ -392,9 +404,9 @@ class BotStormRadar_CLI_Source { // phpcs:ignore Generic.Files.OneObjectStructur
 				'last_run' => $st['last_run'] ? gmdate( 'Y-m-d H:i:s', $st['last_run'] ) . ' UTC' : __( 'never', 'bot-storm-radar' ),
 				'alert_to' => implode( ', ', BotStormRadar_Sources::alert_recipients( $id ) ) . ( '' === (string) ( $def['alert_to'] ?? '' ) ? ' ' . __( '(site default)', 'bot-storm-radar' ) : '' ),
 				'alerts'   => BotStormRadar_Sources::alerts_ready( $id ) ? __( 'on', 'bot-storm-radar' ) : __( 'after the first full day', 'bot-storm-radar' ),
-			];
+			);
 		}
-		WP_CLI\Utils\format_items( $assoc['format'] ?? 'table', $rows, [ 'id', 'label', 'profile', 'logs', 'state', 'last_run', 'alert_to', 'alerts' ] );
+		WP_CLI\Utils\format_items( $assoc['format'] ?? 'table', $rows, array( 'id', 'label', 'profile', 'logs', 'state', 'last_run', 'alert_to', 'alerts' ) );
 	}
 
 	/**
