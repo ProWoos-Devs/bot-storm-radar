@@ -57,6 +57,7 @@ rsync -a --exclude='.git' \
          --exclude='CLAUDE.md' \
          --exclude='.claude' \
          --exclude='PHPCS-REPORT.txt' \
+         --exclude='phpcs.xml.dist' \
          "$PLUGIN_DIR/" "$STAGED/"
 
 if [[ "$FLAVOR" == "wporg" ]]; then
