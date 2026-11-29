@@ -464,7 +464,11 @@ class BotStormRadar_CLI_Telemetry {
 	 */
 	public function off( $args, $assoc ) {
 		BotStormRadar_Telemetry::set_consent( false );
-		WP_CLI::success( 'Usage reports are off. Nothing is sent.' );
+		if ( '' !== BotStormRadar_Telemetry::status()['delete_pending'] ) {
+			WP_CLI::success( 'Usage reports are off and no report is sent. prowoos.com has not confirmed the deletion of an earlier install ID yet; that one request is repeated once a day, 30 times at most.' );
+			return;
+		}
+		WP_CLI::success( 'Usage reports are off. Nothing is sent. The install ID is deleted here; reports already sent stay at prowoos.com until a year after the last one.' );
 	}
 
 	/**
@@ -512,7 +516,12 @@ class BotStormRadar_CLI_Telemetry {
 	 * @param array $assoc
 	 */
 	public function delete( $args, $assoc ) {
-		if ( BotStormRadar_Telemetry::delete_remote() ) {
+		$deleted = BotStormRadar_Telemetry::delete_remote();
+		if ( null === $deleted ) {
+			WP_CLI::warning( 'Usage reports are off. No install ID is stored on this site, so no deletion was requested from prowoos.com.' );
+			return;
+		}
+		if ( $deleted ) {
 			WP_CLI::success( 'Deleted at prowoos.com. Usage reports are off.' );
 			return;
 		}

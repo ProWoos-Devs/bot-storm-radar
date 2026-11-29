@@ -208,7 +208,7 @@ class BotStormRadar_Admin {
 			foreach ( BotStormRadar_Telemetry::fields() as $field ) {
 				echo '<li>' . esc_html( $field ) . '</li>';
 			}
-			echo '</ul><p>' . esc_html__( 'Never visitor addresses, user-agent strings, URLs or paths, your site address, emails, or the names of cookies, sources and log files. Like any request, it shows prowoos.com your server\'s IP address, which is not stored with the report.', 'bot-storm-radar' ) . '</p>';
+			echo '</ul><p>' . esc_html__( 'Never visitor addresses, user-agent strings, URLs or paths, your site address, emails, or the names of cookies, sources and log files. Like any request, it shows prowoos.com your server\'s IP address, which is kept for one hour in hashed form for a rate limit and is not stored with the report.', 'bot-storm-radar' ) . '</p>';
 		}, self::PAGE );
 		add_settings_field( 'telemetry_consent', __( 'Usage reports', 'bot-storm-radar' ), function () {
 			printf(
@@ -216,7 +216,7 @@ class BotStormRadar_Admin {
 				esc_attr( Bot_Storm_Radar::OPTION_KEY ),
 				checked( true, BotStormRadar_Telemetry::enabled(), false ),
 				esc_html__( 'Send a usage report to prowoos.com once a day', 'bot-storm-radar' ),
-				esc_html__( 'Switching it on makes a random install ID for this site. Switching it off stops the reports and deletes that ID here; a later yes starts under a new one.', 'bot-storm-radar' )
+				esc_html__( 'Switching it on makes a random install ID for this site. Switching it off stops the reports and deletes that ID here; a later yes starts under a new one. To have the reports already sent deleted at prowoos.com too, use Delete my data instead of switching off: without the ID the plugin can no longer ask for it.', 'bot-storm-radar' )
 			);
 			self::render_telemetry_status();
 		}, self::PAGE, 'botstormradar_telemetry' );
@@ -469,14 +469,15 @@ class BotStormRadar_Admin {
 				break;
 			case 'telemetry_no':
 				BotStormRadar_Telemetry::set_consent( false );
-				$notice = 'telemetry_off';
+				$notice = '' !== BotStormRadar_Telemetry::status()['delete_pending'] ? 'telemetry_off_wait' : 'telemetry_off';
 				break;
 			case 'telemetry_send':
 				$sent   = BotStormRadar_Telemetry::send( true );
-				$notice = null === $sent ? 'telemetry_off' : ( $sent ? 'telemetry_sent' : 'telemetry_failed' );
+				$notice = null === $sent ? ( '' !== BotStormRadar_Telemetry::status()['delete_pending'] ? 'telemetry_off_wait' : 'telemetry_off' ) : ( $sent ? 'telemetry_sent' : 'telemetry_failed' );
 				break;
 			case 'telemetry_delete':
-				$notice = BotStormRadar_Telemetry::delete_remote() ? 'telemetry_deleted' : 'telemetry_pending';
+				$deleted = BotStormRadar_Telemetry::delete_remote();
+				$notice  = null === $deleted ? 'telemetry_no_id' : ( $deleted ? 'telemetry_deleted' : 'telemetry_pending' );
 				break;
 		}
 		$redirect = remove_query_arg( [ 'botstormradar_action', 'ip', 'prefix', '_wpnonce' ] );
@@ -527,6 +528,8 @@ class BotStormRadar_Admin {
 				'cache_restored'  => [ 'success', __( 'The daily page cache check is back on.', 'bot-storm-radar' ) ],
 				'telemetry_on'      => [ 'success', __( 'Usage reports are on. The first one goes out with the next daily run.', 'bot-storm-radar' ) ],
 				'telemetry_off'     => [ 'success', __( 'Usage reports are off. Nothing is sent.', 'bot-storm-radar' ) ],
+				'telemetry_off_wait' => [ 'warning', __( 'Usage reports are off and no report is sent. prowoos.com has not confirmed the deletion of an earlier install ID yet; that one request is repeated once a day, 30 times at most.', 'bot-storm-radar' ) ],
+				'telemetry_no_id'   => [ 'warning', __( 'Usage reports are off. No install ID is stored on this site, so no deletion was requested from prowoos.com.', 'bot-storm-radar' ) ],
 				'telemetry_sent'    => [ 'success', __( 'The usage report was sent.', 'bot-storm-radar' ) ],
 				'telemetry_failed'  => [ 'error', __( 'The usage report could not be sent; the reason is shown under Usage reports on the Settings tab. It is tried again with the next daily run.', 'bot-storm-radar' ) ],
 				'telemetry_deleted' => [ 'success', __( 'prowoos.com confirmed that it deleted everything stored for this site\'s install ID. Usage reports are off.', 'bot-storm-radar' ) ],
@@ -573,7 +576,7 @@ class BotStormRadar_Admin {
 				esc_html__( 'Bot Storm Radar: share usage numbers?', 'bot-storm-radar' ),
 				esc_html__( 'If you allow it, the plugin sends a report to prowoos.com, its author, once a day, so that storms can be compared across sites. Nothing is sent unless you say yes. A report holds only:', 'bot-storm-radar' ),
 				wp_kses_post( $items ),
-				esc_html__( 'Never visitor addresses, user-agent strings, URLs, your site address or emails. You can change your answer, see the report and have the data deleted on the Settings tab.', 'bot-storm-radar' ),
+				esc_html__( 'Never visitor addresses, user-agent strings, URLs, your site address or emails. You can change your answer on the Settings tab, where you can also see the report and, while the reports are on, have the data deleted.', 'bot-storm-radar' ),
 				esc_url( wp_nonce_url( add_query_arg( [ 'page' => self::PAGE, 'tab' => 'settings', 'botstormradar_action' => 'telemetry_yes' ], admin_url( 'admin.php' ) ), self::ACTION_NONCE ) ),
 				esc_html__( 'Allow usage reports', 'bot-storm-radar' ),
 				esc_url( wp_nonce_url( add_query_arg( [ 'page' => self::PAGE, 'tab' => self::current_tab(), 'botstormradar_action' => 'telemetry_no' ], admin_url( 'admin.php' ) ), self::ACTION_NONCE ) ),
