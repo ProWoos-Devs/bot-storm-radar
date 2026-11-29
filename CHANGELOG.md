@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17 (#146).
+
 ## [0.8.1] - 2026-11-29
 
 ### Fixed
