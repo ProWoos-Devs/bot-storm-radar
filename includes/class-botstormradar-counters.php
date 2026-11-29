@@ -338,6 +338,29 @@ class BotStormRadar_Counters {
 	}
 
 	/**
+	 * A lock that lives in the plugin's lock table whatever the counter
+	 * backend is, for state that itself lives in the database: a web request
+	 * and a WP-CLI process then see the same lock, also where APCu is on for
+	 * the web and off for the command line.
+	 *
+	 * @param string $key
+	 * @param int    $ttl
+	 * @return bool True when this call took the lock.
+	 */
+	public static function db_lock( $key, $ttl ) {
+		return self::db_claim( $key, $ttl );
+	}
+
+	/**
+	 * Release a db_lock(), only while this process still owns it.
+	 *
+	 * @param string $key
+	 */
+	public static function db_unlock( $key ) {
+		self::db_release( $key );
+	}
+
+	/**
 	 * Claim a lock row in one statement, so two processes can never both
 	 * hold it: INSERT IGNORE creates it, or an UPDATE takes it over once its
 	 * expiry has passed. Each claim carries a random owner token. A get then

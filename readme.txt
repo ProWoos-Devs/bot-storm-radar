@@ -3,7 +3,7 @@ Contributors: rafaelminuesa
 Tags: security, bots, firewall, monitoring, bot protection
 Requires at least: 6.0
 Tested up to: 7.1
-Stable tag: 0.8.0
+Stable tag: 0.8.1
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -56,15 +56,15 @@ The DNS check of search bots is off by default as well. Switch on **Search bot c
 
 The page cache check talks only to your own site. When you click **Check now** on the Radar tab, and once a day if you switch on **Page cache check** on the Settings tab (off by default), it requests your home page, shop, one product, one category and one post the way WordPress's own loopback requests do, sends back any cookies those pages set, and keeps the result in your database with cookie names only, never their values.
 
-**Usage reports** are off unless you switch them on. The plugin asks once on its own page, and the switch is **Usage reports** on the Settings tab. If you say yes, it sends one report a day from WordPress cron, and one more each time you click **Send a report now** or run `wp bot-storm-radar telemetry send`, to `https://prowoos.com/wp-json/prowoos-telemetry/v1/report`, a service run by ProWoos, the plugin's author, so that storms can be compared across sites and the default thresholds tuned from real ones. Before a yes nothing is sent, and the counts and storm summaries in a report cover only the time after your yes. A report holds only:
+**Usage reports** are off unless you switch them on. The plugin asks on its own page until you answer, and the switch is **Usage reports** on the Settings tab. If you say yes, it sends at most one report a day from WordPress cron (two tries under one install ID are at least 20 hours apart, whether or not the first arrived; a new yes starts a new ID), and one more each time you click **Send a report now** or run `wp bot-storm-radar telemetry send`, to `https://prowoos.com/wp-json/prowoos-telemetry/v1/report`, a service run by ProWoos, the plugin's author, so that storms can be compared across sites and the default thresholds tuned from real ones. Before a yes nothing is sent, and the counts and storm summaries in a report cover only the time after your yes. A report holds only:
 
 * a random install ID made when you say yes, never your site address or name, and the plugin's name;
 * versions (this plugin, WordPress, PHP), which build of the plugin runs, and environment facts: where the counters live, whether an object cache, a page cache, WooCommerce, multisite or a declared proxy is present, whether an undeclared proxy is suspected, how many log sources there are, and the last page cache verdict;
-* the detection settings (thresholds, timing, ban mode, probe refusal, which optional checks are on) and the learned baseline as it stands, which was learned from earlier traffic;
-* counts since the last report, a day at most and never from before your yes: minutes recorded, requests, warning and storm minutes, 5xx and slow responses, requests refused by the web server and by the gate, bans, would-be bans, bans lifted by hand, how many hours the counts cover and how many storm summaries follow;
-* for each storm that started and finished after your yes: whether it was seen on the site or in a log, when it started, to the minute, how long it lasted in storm and until calm, how long it took to peak, its peak minute in numbers (score; how many distinct addresses, networks and user-agent strings, as counts; how many addresses loaded pages and how many ran the beacon; requests; the ratios; volume against the baseline and the volume gate; each signal's share; the name of the busiest request class), totals over the storm, requests per request class (a class added by your own code counts as "other"), search-bot claims by outcome, and how it ended (highest rung, ban mode, whether error pressure alone triggered it, re-triggers, how many minute rows the summary is built from and whether it was cut short).
+* the detection settings (thresholds, timing, the limits and length of address bans, ban mode, probe refusal, whether the address list downloads, the search bot check and the daily page cache check are on) and the learned baseline as it stands, which was learned from earlier traffic;
+* counts since the last report that arrived, a day at most and never from before your yes: minutes recorded, requests, warning and storm minutes, 5xx and slow responses, requests refused by the web server and by the gate, bans and would-be bans (each counted up to 200), how many hours the counts cover and how many storm summaries follow; also the bans lifted by hand since then, which is not cut to a day;
+* for each storm that started and finished after your yes: whether it was seen on the site or in a log, when it started, to the minute, how long it lasted in storm and until calm, how long it took to peak, its peak minute in numbers (score; how many distinct addresses, networks and user-agent strings, as counts; how many addresses loaded pages and how many ran the beacon; requests; the ratios; volume against the baseline and the volume gate; each signal's share; the request class the concentration signal points at (the busiest among search, login, REST, cart, checkout, missing pages and the like, never ordinary pages or assets)), totals over the storm, requests per request class (a class added by your own code counts as "other"), search-bot claims by outcome, and how it ended (highest rung, ban mode, whether error pressure alone triggered it, re-triggers, how many minute rows the summary is built from and whether it was cut short).
 
-It never holds visitor addresses, user-agent strings, URLs or paths, your site address, emails, or the names of cookies, sources and log files. The request carries the user agent `BotStormRadar/` followed by the plugin version, not the WordPress default, which would name your site. Like any HTTP request, it shows the service your server's IP address; the service keeps it for one hour in hashed form for a rate limit and does not store it with the report. The Settings tab shows the report as it would be sent, and `wp bot-storm-radar telemetry show` prints it. Switching the reports off stops them and deletes the install ID on your site, after which the plugin can no longer ask for a deletion, so the reports already sent stay until the service deletes them by itself. **Delete my data**, available while the reports are on, switches them off and also has the service delete everything it stored for that ID; if the service does not confirm, the plugin repeats that one request once a day, 30 times at most, and it carries only the old install ID and the plugin's name. Deactivating the plugin stops that too, and uninstalling makes no request. The service deletes an install's reports 365 days after its last report. See the ProWoos [terms](https://prowoos.com/en/terms-and-conditions/) and [privacy policy](https://prowoos.com/en/privacy-policy/).
+It never holds visitor addresses, user-agent strings, URLs or paths, your site address, emails, or the names of cookies, sources and log files. The request carries the user agent `BotStormRadar/` followed by the plugin version, not the WordPress default, which would name your site. Like any HTTP request, it shows the service your server's IP address; the service keeps it for one hour in hashed form for a rate limit and does not store it with the report, and its web server records the request in its access log, as it does any other. While the reports are on, the Settings tab shows the report as it would be sent, and `wp bot-storm-radar telemetry show` prints it; `wp bot-storm-radar telemetry status`, `on`, `off`, `send` and `delete` do from the command line what the Settings tab does. Switching the reports off stops them and deletes the install ID on your site, after which the plugin can no longer ask for a deletion, so the reports already sent stay until the service deletes them by itself. **Delete my data**, available while the reports are on, switches them off and also has the service delete everything it stored for that ID; if the service does not confirm, the plugin repeats the request once a day for each install ID still waiting, 30 times at most, and each request carries only that old install ID, the plugin's name and the word that asks for the deletion, under the same user agent. Deactivating the plugin stops that too, and uninstalling makes no request. The service deletes an install's reports 365 days after its last report. See the ProWoos [terms](https://prowoos.com/en/terms-and-conditions/) and [privacy policy](https://prowoos.com/en/privacy-policy/).
 
 == Installation ==
 
@@ -112,6 +112,14 @@ The pages answered without a cache header the plugin knows, or did not answer at
 
 No. Settings, bans, minute history and the refusal rules are stored in the database.
 
+= Why would I switch on usage reports? =
+
+A swarm rarely visits one site. Each site sees only its own slice of it, a few hundred or a few thousand addresses that make one request each, and from one site alone it is hard to tell a swarm from a busy hour. Reports from many sites show storms arriving in the same minutes with the same shape: how fast each rose, how many addresses and networks its peak minute had, which kinds of request it made, how long it lasted and how it ended. ProWoos uses that to choose the weights of the storm score and the default thresholds of later versions from real storms. The thresholds stored on your site stay as they are; new defaults apply to new installs.
+
+A later version can only be checked against storms that were reported. A site that sends reports makes sure that the kind of storm it receives, on its kind of site and hosting, is among them.
+
+What a report cannot do is name an attacker. It holds numbers about a storm and never an address, a network or a user agent, so nothing in it identifies or blocks a visitor. It does not hold your site's address or name either; the request that carries it shows the service your server's IP address, as any request does. The reports are off unless you switch them on; External services lists everything one holds.
+
 = Does it track visitors? =
 
 No. It sets no cookies, and no visitor's address, user agent or URL is sent to the plugin's author or any other service. The usage reports, which are off unless you switch them on, hold aggregate figures, settings and versions, never a visitor's address or user agent (see External services). The only lookups that involve a visitor's address are the DNS checks of visitors that claim to be search bots, which run only if you switch them on (see External services). To tell real browsers from bots, every front-end page asks your own site for a 1-pixel image and runs one line of JavaScript that requests it once more; both requests only add to the counts of the current minute.
@@ -129,8 +137,15 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 
 == Changelog ==
 
+= 0.8.1 =
+* Usage reports: a report covers only the time after your yes. The first report no longer counts the day before it, and a storm that began before it is not reported.
+* Usage reports: if the service does not confirm Delete my data, the request is repeated once a day, 30 times at most.
+* Usage reports: the counts start with the first whole minute after your yes. The learned baseline is reported as it stands.
+* Usage reports: Delete my data switches the reports off before it asks, and says so when there is no install ID to ask for. A request class added by your own code is reported as "other". Two daily runs at the same moment send one report, and a report you send by hand no longer replaces that day's.
+* External services lists every item a report holds.
+
 = 0.8.0 =
-* Usage reports, opt-in and off by default. If you say yes, the plugin sends one report a day to prowoos.com with versions, settings and a summary of each finished storm, in numbers only. It never sends visitor addresses, user-agent strings, URLs, the site address or emails. The switch is Usage reports on the Settings tab, which also shows the report and has Delete my data. See External services.
+* Usage reports, opt-in and off by default. If you say yes, the plugin sends one report a day to prowoos.com with versions, settings and a summary of each finished storm in figures. It never sends visitor addresses, user-agent strings, URLs, the site address or emails. The switch is Usage reports on the Settings tab, which also shows the report and has Delete my data. See External services.
 * New action `botstormradar_storm_ended`, fired when a storm is back to calm.
 
 = 0.7.5 =
@@ -172,6 +187,9 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 The full history is in [CHANGELOG.md](https://github.com/ProWoos-Devs/bot-storm-radar/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 0.8.1 =
+Usage reports stay opt-in; a report now covers only the time after your yes.
 
 = 0.8.0 =
 Adds opt-in usage reports. Nothing is sent unless you say yes on the plugin's page or on the Settings tab.
