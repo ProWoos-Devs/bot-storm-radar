@@ -55,6 +55,8 @@ class BotStormRadar_Telemetry {
 	 */
 	/** Daily tries for a deletion the receiver has not confirmed, then it is dropped. */
 	const DELETE_TRIES = 30;
+	/** Install IDs that can wait for a confirmed deletion at once. */
+	const DELETE_IDS = 5;
 	const MAX_ROWS = 1500;
 
 	public static function init() {
@@ -140,9 +142,10 @@ class BotStormRadar_Telemetry {
 	public static function status() {
 		$s = get_option( self::STATUS_OPTION, [] );
 		$s = wp_parse_args( is_array( $s ) ? $s : [], [ 'install_id' => '', 'consent_at' => 0, 'last_sent' => 0, 'last_ok' => 0, 'last_code' => 0, 'last_error' => '', 'hand_unbans' => 0, 'delete_pending' => '', 'delete_tries' => 0 ] );
-		foreach ( [ 'install_id', 'delete_pending' ] as $k ) {
-			$s[ $k ] = is_string( $s[ $k ] ) && preg_match( '/^[a-f0-9]{32}$/', $s[ $k ] ) ? $s[ $k ] : '';
-		}
+		$s['install_id'] = is_string( $s['install_id'] ) && preg_match( '/^[a-f0-9]{32}$/', $s['install_id'] ) ? $s['install_id'] : '';
+		// Usually one ID; several, comma-separated, when a later deletion failed
+		// while an earlier one was still waiting.
+		$s['delete_pending'] = is_string( $s['delete_pending'] ) && preg_match( '/^[a-f0-9]{32}(,[a-f0-9]{32}){0,' . ( self::DELETE_IDS - 1 ) . '}$/', $s['delete_pending'] ) ? $s['delete_pending'] : '';
 		return $s;
 	}
 
@@ -308,12 +311,12 @@ class BotStormRadar_Telemetry {
 	 */
 	public static function fields() {
 		return [
-			__( 'A random install ID, made when you say yes (never your site address or name)', 'bot-storm-radar' ),
+			__( 'A random install ID, made when you say yes (never your site address or name), and the plugin\'s name', 'bot-storm-radar' ),
 			__( 'Versions: this plugin, WordPress and PHP, and which build of the plugin runs', 'bot-storm-radar' ),
 			__( 'Environment: where the counters live, and whether an object cache, a page cache, WooCommerce, multisite or a declared proxy is present; whether an undeclared proxy is suspected; how many log sources there are; the last page cache verdict', 'bot-storm-radar' ),
 			__( 'Detection settings: thresholds and timing, the ban mode, probe refusal, which optional checks are on, and the learned baseline', 'bot-storm-radar' ),
-			__( 'Counts since the last report, a day at most and never from before your yes: minutes recorded, requests, warning and storm minutes, 5xx and slow responses, requests refused by the gate, bans, would-be bans and bans lifted by hand', 'bot-storm-radar' ),
-			__( 'For each storm that started and finished after your yes: whether it was seen on the site or in a log, when it started (to the minute), how long it lasted, its peak minute in numbers (score; how many distinct addresses, networks and user-agent strings, as counts; how many addresses loaded pages and how many ran the beacon; requests; the ratios; each signal\'s share; the busiest request class), totals over the storm, requests per request class, search-bot claims by outcome, and how it ended (highest rung, ban mode, whether error pressure alone triggered it, re-triggers, how many minute rows the summary is built from)', 'bot-storm-radar' ),
+			__( 'Counts since the last report, a day at most and never from before your yes: minutes recorded, requests, warning and storm minutes, 5xx and slow responses, requests refused by the web server and by the gate, bans, would-be bans, bans lifted by hand, how many hours the counts cover and how many storm summaries follow', 'bot-storm-radar' ),
+			__( 'For each storm that started and finished after your yes: whether it was seen on the site or in a log, when it started (to the minute), how long it lasted in storm and until calm, how long it took to peak, its peak minute in numbers (score; how many distinct addresses, networks and user-agent strings, as counts; how many addresses loaded pages and how many ran the beacon; requests; the ratios; volume against the baseline and the volume gate; each signal\'s share; the busiest request class), totals over the storm, requests per request class, search-bot claims by outcome, and how it ended (highest rung, ban mode, whether error pressure alone triggered it, re-triggers, how many minute rows the summary is built from and whether it was cut short)', 'bot-storm-radar' ),
 		];
 	}
 
@@ -347,9 +350,15 @@ class BotStormRadar_Telemetry {
 		// The window ends now and starts at the last report, a day back at most,
 		// and never before the yes.
 		$since   = max( $now - DAY_IN_SECONDS, (int) $status['last_ok'], (int) $status['consent_at'] );
-		$minutes = (int) max( 1, min( 1440, ceil( ( $now - $since ) / 60 ) ) );
+		$minutes = (int) max( 0, min( 1440, ceil( ( $now - $since ) / 60 ) ) );
 		$counts  = [ 'minutes' => 0, 'requests' => 0, 'warning_minutes' => 0, 'storm_minutes' => 0, 'err5' => 0, 'slow' => 0, 'refused' => 0, 'gate_probe' => 0, 'gate_ban' => 0 ];
-		foreach ( BotStormRadar_Storage::minutes_last( $minutes, BotStormRadar_Helpers::minute( $now ) - 1 ) as $row ) {
+		$rows    = $minutes > 0 ? BotStormRadar_Storage::minutes_last( $minutes, BotStormRadar_Helpers::minute( $now ) - 1 ) : [];
+		foreach ( $rows as $m => $row ) {
+			// Whole minutes inside the window only: the minute that holds the
+			// yes began before it and is left out.
+			if ( (int) $m * 60 < $since ) {
+				continue;
+			}
 			$counts['minutes']++;
 			$counts['requests'] += (int) ( $row['total'] ?? 0 );
 			$score               = (int) ( $row['score'] ?? 0 );
@@ -435,6 +444,9 @@ class BotStormRadar_Telemetry {
 	 * The daily hook.
 	 */
 	public static function daily() {
+		// A deletion the receiver has not confirmed is retried here only, with
+		// or without consent: once a day, never from a send on request.
+		self::retry_pending_deletion();
 		self::send();
 	}
 
@@ -447,9 +459,6 @@ class BotStormRadar_Telemetry {
 	 */
 	public static function send( $force = false, $now = null ) {
 		$now = null === $now ? time() : (int) $now;
-		// A deletion the receiver has not confirmed is retried first, with or
-		// without consent.
-		self::retry_pending_deletion();
 		if ( ! self::enabled() ) {
 			return null;
 		}
@@ -511,26 +520,42 @@ class BotStormRadar_Telemetry {
 	 */
 	public static function delete_remote() {
 		$status = self::status();
-		$id     = '' !== $status['install_id'] ? $status['install_id'] : $status['delete_pending'];
-		$ok     = '' === $id || self::request_deletion( $id );
-		self::save_status( [ 'delete_pending' => $ok ? '' : $id, 'delete_tries' => 0 ] );
+		$ids    = '' === $status['delete_pending'] ? [] : explode( ',', $status['delete_pending'] );
+		if ( '' !== $status['install_id'] ) {
+			$ids[] = $status['install_id'];
+		}
+		// The current ID and any earlier one still waiting: each is asked for,
+		// and the ones not confirmed wait for the daily hook.
+		$left = [];
+		foreach ( array_unique( $ids ) as $id ) {
+			if ( ! self::request_deletion( $id ) ) {
+				$left[] = $id;
+			}
+		}
+		self::save_status( [ 'delete_pending' => implode( ',', array_slice( $left, -self::DELETE_IDS ) ), 'delete_tries' => 0 ] );
 		self::set_consent( false );
-		return $ok;
+		return [] === $left;
 	}
 
 	/**
 	 * @return bool Whether nothing is left to delete.
 	 */
 	public static function retry_pending_deletion() {
-		$id = self::status()['delete_pending'];
-		if ( '' === $id ) {
+		$pending = self::status()['delete_pending'];
+		if ( '' === $pending ) {
 			return true;
 		}
-		if ( ! self::request_deletion( $id ) ) {
+		$left = [];
+		foreach ( explode( ',', $pending ) as $id ) {
+			if ( ! self::request_deletion( $id ) ) {
+				$left[] = $id;
+			}
+		}
+		if ( [] !== $left ) {
 			// Not for ever: after DELETE_TRIES the request is dropped, and the
 			// receiver forgets the install by itself a year after its last report.
 			$tries = (int) self::status()['delete_tries'] + 1;
-			self::save_status( $tries >= self::DELETE_TRIES ? [ 'delete_pending' => '', 'delete_tries' => 0 ] : [ 'delete_tries' => $tries ] );
+			self::save_status( $tries >= self::DELETE_TRIES ? [ 'delete_pending' => '', 'delete_tries' => 0 ] : [ 'delete_pending' => implode( ',', $left ), 'delete_tries' => $tries ] );
 			return false;
 		}
 		self::save_status( [ 'delete_pending' => '', 'delete_tries' => 0 ] );

@@ -530,7 +530,7 @@ class BotStormRadar_Admin {
 				'telemetry_sent'    => [ 'success', __( 'The usage report was sent.', 'bot-storm-radar' ) ],
 				'telemetry_failed'  => [ 'error', __( 'The usage report could not be sent; the reason is shown under Usage reports on the Settings tab. It is tried again with the next daily run.', 'bot-storm-radar' ) ],
 				'telemetry_deleted' => [ 'success', __( 'prowoos.com confirmed that it deleted everything stored for this site\'s install ID. Usage reports are off.', 'bot-storm-radar' ) ],
-				'telemetry_pending' => [ 'warning', __( 'Usage reports are off, but prowoos.com did not confirm the deletion. It is asked again once a day until it does.', 'bot-storm-radar' ) ],
+				'telemetry_pending' => [ 'warning', __( 'Usage reports are off, but prowoos.com did not confirm the deletion. It is asked again once a day, 30 times at most.', 'bot-storm-radar' ) ],
 				// github-build-only:start
 				'early_verified'  => [ 'success', __( 'Early protection is on: the gate now runs before WordPress loads.', 'bot-storm-radar' ) ],
 				'early_pending'   => [ 'warning', __( 'Early protection was written, but the check did not see the gate run before WordPress yet. PHP may still be using its cached settings; see the Gate section below and check again later.', 'bot-storm-radar' ) ],
@@ -604,7 +604,7 @@ class BotStormRadar_Admin {
 	private static function render_telemetry_status() {
 		$status = BotStormRadar_Telemetry::status();
 		if ( '' !== $status['delete_pending'] ) {
-			echo '<p class="bsr-danger">' . esc_html__( 'prowoos.com has not confirmed the deletion of an earlier install ID yet. It is asked again once a day.', 'bot-storm-radar' ) . '</p>';
+			echo '<p class="bsr-danger">' . esc_html__( 'prowoos.com has not confirmed the deletion of an earlier install ID yet. It is asked again once a day, 30 times at most.', 'bot-storm-radar' ) . '</p>';
 		}
 		if ( ! BotStormRadar_Telemetry::enabled() ) {
 			return;
