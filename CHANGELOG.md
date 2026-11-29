@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17 (#146).
+- GitHub build: only users who can update plugins may clear the updater's release cache (#124).
+
+### Changed
+- WP-CLI messages and three sentences that were built from parts can be translated (#126).
+- Table names are escaped where a scanner cannot see that they are safe, and the code-level coding standards findings are fixed (#125, #127).
+- Docblocks for classes, methods and properties (#128).
+- Development: `phpcs.xml.dist` with the WordPress standard for PHP 7.4 and WordPress 6.0, and the layout it fixes by itself applied to the code; no change in behavior (#129). The file stays out of the release zips (#148).
+
+#124 to #129 were contributed by Alkesh Miyani (@miyanialkesh7), now listed as a contributor in `readme.txt`.
 
 ## [0.8.1] - 2026-11-29
 

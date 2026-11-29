@@ -1,5 +1,5 @@
 === Bot Storm Radar ===
-Contributors: rafaelminuesa
+Contributors: rafaelminuesa, alkesh7
 Tags: security, bots, firewall, monitoring, bot protection
 Requires at least: 6.0
 Tested up to: 7.1
