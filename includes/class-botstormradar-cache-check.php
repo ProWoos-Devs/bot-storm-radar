@@ -31,6 +31,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Reads what a page's response headers say about caching and turns samples into findings. It makes no requests.
+ */
 class BotStormRadar_Cache_Check {
 
 	// What a cache layer did with one response.
@@ -69,7 +72,7 @@ class BotStormRadar_Cache_Check {
 	/**
 	 * Headers that hold a cache status word, and the layer they name.
 	 */
-	const STATUS_HEADERS = array(
+	const STATUS_HEADERS = [
 		'cf-cache-status'        => 'cloudflare',
 		'x-cache'                => 'x-cache',
 		'x-litespeed-cache'      => 'litespeed',
@@ -82,17 +85,16 @@ class BotStormRadar_Cache_Check {
 		'x-fastcgi-cache'        => 'fastcgi',
 		'x-cacheable'            => 'x-cacheable',
 		'x-wp-spc-disk-cache'    => 'super-page-cache',
-	);
+	];
 
 	/**
-	 * Headers with lower-case names. wp_remote_retrieve_headers() gives a
-	 * case-insensitive object, so callers pass ->getAll() or a plain array.
+	 * Headers with lower-case names. wp_remote_retrieve_headers() gives a case-insensitive object, so callers pass ->getAll() or a plain array.
 	 *
-	 * @param array $headers
+	 * @param array $headers Response headers.
 	 * @return array
 	 */
 	public static function normalize_headers( array $headers ) {
-		$out = array();
+		$out = [];
 		foreach ( $headers as $name => $value ) {
 			$out[ strtolower( (string) $name ) ] = $value;
 		}
@@ -100,14 +102,13 @@ class BotStormRadar_Cache_Check {
 	}
 
 	/**
-	 * One status word list to a state. Several entries report several servers
-	 * (Fastly shielding), and any hit means the origin was not asked.
+	 * One status word list to a state. Several entries report several servers (Fastly shielding), and any hit means the origin was not asked.
 	 *
-	 * @param string $value
+	 * @param string $value Header value: one status word, or several separated by commas.
 	 * @return string
 	 */
 	public static function status_word_state( $value ) {
-		$found = array();
+		$found = [];
 		foreach ( explode( ',', strtolower( (string) $value ) ) as $entry ) {
 			if ( ! preg_match( '/^\s*([a-z]+)/', $entry, $m ) ) {
 				continue;
@@ -133,7 +134,7 @@ class BotStormRadar_Cache_Check {
 					break;
 			}
 		}
-		foreach ( array( self::HIT, self::BYPASS, self::DYNAMIC, self::MISS ) as $state ) {
+		foreach ( [ self::HIT, self::BYPASS, self::DYNAMIC, self::MISS ] as $state ) {
 			if ( isset( $found[ $state ] ) ) {
 				return $state;
 			}
@@ -144,13 +145,14 @@ class BotStormRadar_Cache_Check {
 	/**
 	 * The cache layers one response announces.
 	 *
-	 * @param array $headers
-	 * @param array $custom  Extra headers, name => callable( string $value ): string state. The caller applies its filter.
+	 * @param array $headers Response headers.
+	 * @param array $custom  Extra headers, name => callable( string $value ): string state. The caller
+	 *                       applies its filter.
 	 * @return array state (hit, bypass, dynamic, miss, unknown or none), layers [ layer, header, value, state ]
 	 */
-	public static function read_response( array $headers, array $custom = array() ) {
+	public static function read_response( array $headers, array $custom = [] ) {
 		$headers = self::normalize_headers( $headers );
-		$layers  = array();
+		$layers  = [];
 
 		foreach ( self::STATUS_HEADERS as $name => $layer ) {
 			if ( ! isset( $headers[ $name ] ) ) {
@@ -160,22 +162,22 @@ class BotStormRadar_Cache_Check {
 			if ( 'x-cache' === $name && false !== stripos( $value, 'cloudfront' ) ) {
 				$layer = 'cloudfront';
 			}
-			$layers[] = array(
+			$layers[] = [
 				'layer'  => $layer,
 				'header' => $name,
 				'value'  => $value,
 				'state'  => self::status_word_state( $value ),
-			);
+			];
 		}
 
 		if ( isset( $headers['x-varnish'] ) ) {
 			$value    = self::flat( $headers['x-varnish'] );
-			$layers[] = array(
+			$layers[] = [
 				'layer'  => 'varnish',
 				'header' => 'x-varnish',
 				'value'  => $value,
 				'state'  => preg_match( '/^\s*\d+\s+\d+/', $value ) ? self::HIT : self::MISS,
-			);
+			];
 		}
 
 		foreach ( $custom as $name => $reader ) {
@@ -185,42 +187,42 @@ class BotStormRadar_Cache_Check {
 			}
 			$value    = self::flat( $headers[ $name ] );
 			$state    = (string) call_user_func( $reader, $value );
-			$layers[] = array(
+			$layers[] = [
 				'layer'  => $name,
 				'header' => $name,
 				'value'  => $value,
-				'state'  => in_array( $state, array( self::HIT, self::MISS, self::DYNAMIC, self::BYPASS ), true ) ? $state : self::UNKNOWN,
-			);
+				'state'  => in_array( $state, [ self::HIT, self::MISS, self::DYNAMIC, self::BYPASS ], true ) ? $state : self::UNKNOWN,
+			];
 		}
 
 		// A positive Age means some cache answered, whatever it calls itself.
 		if ( isset( $headers['age'] ) && is_numeric( self::flat( $headers['age'] ) ) && (int) self::flat( $headers['age'] ) > 0 ) {
-			$layers[] = array(
+			$layers[] = [
 				'layer'  => 'age',
 				'header' => 'age',
 				'value'  => self::flat( $headers['age'] ),
 				'state'  => self::HIT,
-			);
+			];
 		}
 
 		$state = $layers ? self::UNKNOWN : self::NONE;
-		foreach ( array( self::HIT, self::BYPASS, self::DYNAMIC, self::MISS ) as $candidate ) {
+		foreach ( [ self::HIT, self::BYPASS, self::DYNAMIC, self::MISS ] as $candidate ) {
 			if ( in_array( $candidate, array_column( $layers, 'state' ), true ) ) {
 				$state = $candidate;
 				break;
 			}
 		}
 
-		return array(
+		return [
 			'state'  => $state,
 			'layers' => $layers,
-		);
+		];
 	}
 
 	/**
 	 * What the origin asked caches to do.
 	 *
-	 * @param array $headers
+	 * @param array $headers Response headers.
 	 * @return array asks (bool), forbids (bool), edge_ttl (int, 0 when none is stated)
 	 */
 	public static function origin_intent( array $headers ) {
@@ -232,25 +234,25 @@ class BotStormRadar_Cache_Check {
 		$public  = (bool) preg_match( '/(?:^|[\s,])public(?:[\s,]|$)/', $cc );
 		$ttl     = null !== $shared ? $shared : ( $public && null !== $max ? $max : 0 );
 
-		return array(
+		return [
 			'asks'     => ! $forbids && $ttl > 0,
 			'forbids'  => $forbids,
 			'edge_ttl' => $forbids ? 0 : $ttl,
-		);
+		];
 	}
 
 	/**
 	 * The names of the cookies a response sets. Values are never kept.
 	 *
-	 * @param array $headers
+	 * @param array $headers Response headers.
 	 * @return string[]
 	 */
 	public static function cookie_names( array $headers ) {
 		$headers = self::normalize_headers( $headers );
 		if ( ! isset( $headers['set-cookie'] ) ) {
-			return array();
+			return [];
 		}
-		$names = array();
+		$names = [];
 		foreach ( (array) $headers['set-cookie'] as $line ) {
 			if ( preg_match( '/^\s*([^=;\s]+)=/', (string) $line, $m ) ) {
 				$names[ $m[1] ] = true;
@@ -260,10 +262,9 @@ class BotStormRadar_Cache_Check {
 	}
 
 	/**
-	 * Whether a page's HTML carries something that looks like a nonce, in a
-	 * script's data or a form field.
+	 * Whether a page's HTML carries something that looks like a nonce, in a script's data or a form field.
 	 *
-	 * @param string $body
+	 * @param string $body HTML of the page.
 	 * @return bool
 	 */
 	public static function body_has_nonce( $body ) {
@@ -275,27 +276,28 @@ class BotStormRadar_Cache_Check {
 	/**
 	 * One sampled page, requested two or more times without cookies.
 	 *
-	 * @param array $sample kind (string), url (string), has_nonce (bool), requests: list of [ status (int), headers (array) ], or [ error (string) ]
+	 * @param array $sample kind (string), url (string), has_nonce (bool), requests: list of [ status
+	 *                      (int), headers (array) ], or [ error (string) ].
 	 * @param array $custom See read_response().
 	 * @return array kind, url, outcome, cookies, layers, edge_ttl, has_nonce, passed_by (layers that did not store a page another layer answered)
 	 */
-	public static function analyze_page( array $sample, array $custom = array() ) {
-		$requests = isset( $sample['requests'] ) ? (array) $sample['requests'] : array();
-		$result   = array(
+	public static function analyze_page( array $sample, array $custom = [] ) {
+		$requests = isset( $sample['requests'] ) ? (array) $sample['requests'] : [];
+		$result   = [
 			'kind'      => isset( $sample['kind'] ) ? (string) $sample['kind'] : '',
 			'url'       => isset( $sample['url'] ) ? (string) $sample['url'] : '',
 			'outcome'   => self::PAGE_NO_ANSWER,
-			'cookies'   => array(),
-			'layers'    => array(),
+			'cookies'   => [],
+			'layers'    => [],
 			'edge_ttl'  => 0,
 			'has_nonce' => ! empty( $sample['has_nonce'] ),
-			'passed_by' => array(),
-		);
+			'passed_by' => [],
+		];
 
 		if ( ! $requests ) {
 			return $result;
 		}
-		$states  = array();
+		$states  = [];
 		$forbids = false;
 		$asks    = false;
 		foreach ( $requests as $request ) {
@@ -303,7 +305,7 @@ class BotStormRadar_Cache_Check {
 			if ( ! empty( $request['error'] ) || ! isset( $request['status'] ) || 200 !== (int) $request['status'] ) {
 				return $result;
 			}
-			$headers            = isset( $request['headers'] ) ? (array) $request['headers'] : array();
+			$headers            = isset( $request['headers'] ) ? (array) $request['headers'] : [];
 			$read               = self::read_response( $headers, $custom );
 			$intent             = self::origin_intent( $headers );
 			$states[]           = $read['state'];
@@ -318,12 +320,12 @@ class BotStormRadar_Cache_Check {
 			$result['outcome'] = self::PAGE_CACHED;
 			// One cache answers and another, asked to store the page, does not.
 			// A plain miss proves nothing here: a cache behind a hit also misses.
-			foreach ( $asks ? $read['layers'] : array() as $layer ) {
-				if ( in_array( $layer['state'], array( self::DYNAMIC, self::BYPASS ), true ) ) {
+			foreach ( $asks ? $read['layers'] : [] as $layer ) {
+				if ( in_array( $layer['state'], [ self::DYNAMIC, self::BYPASS ], true ) ) {
 					$result['passed_by'][] = $layer['layer'];
 				}
 			}
-		} elseif ( ! array_diff( $states, array( self::NONE, self::UNKNOWN ) ) ) {
+		} elseif ( ! array_diff( $states, [ self::NONE, self::UNKNOWN ] ) ) {
 			$result['outcome'] = self::PAGE_NO_SIGNAL;
 		} elseif ( $forbids ) {
 			// Uncached on purpose, and a cookie on such a page is no fault.
@@ -344,20 +346,20 @@ class BotStormRadar_Cache_Check {
 	 * @param array      $custom  See read_response().
 	 * @return array verdict, pages, findings [ code, severity, pages (kinds), cookies ]
 	 */
-	public static function analyze_site( array $samples, $replay = null, array $custom = array() ) {
-		$pages = array();
+	public static function analyze_site( array $samples, $replay = null, array $custom = [] ) {
+		$pages = [];
 		foreach ( $samples as $sample ) {
 			$pages[] = self::analyze_page( (array) $sample, $custom );
 		}
 
-		$by_outcome = array();
+		$by_outcome = [];
 		foreach ( $pages as $page ) {
 			$by_outcome[ $page['outcome'] ][] = $page;
 		}
 		$usable = array_filter(
 			$pages,
 			static function ( $page ) {
-				return ! in_array( $page['outcome'], array( self::PAGE_NO_SIGNAL, self::PAGE_NO_ANSWER ), true );
+				return ! in_array( $page['outcome'], [ self::PAGE_NO_SIGNAL, self::PAGE_NO_ANSWER ], true );
 			}
 		);
 		$cached = isset( $by_outcome[ self::PAGE_CACHED ] ) ? count( $by_outcome[ self::PAGE_CACHED ] ) : 0;
@@ -370,29 +372,29 @@ class BotStormRadar_Cache_Check {
 			$verdict = $cached > 0 ? self::SITE_PARTLY : self::SITE_NOT_CACHED;
 		}
 
-		$severities = array(
+		$severities = [
 			self::PAGE_COOKIE_BLOCKS  => self::FAULT,
 			self::PAGE_NOT_STORED     => self::FAULT,
 			self::PAGE_ORIGIN_FORBIDS => self::INFO,
 			self::PAGE_ORIGIN_SILENT  => self::INFO,
 			self::PAGE_NO_SIGNAL      => self::INFO,
 			self::PAGE_NO_ANSWER      => self::INFO,
-		);
-		$findings   = array();
+		];
+		$findings   = [];
 		foreach ( $severities as $outcome => $severity ) {
 			if ( empty( $by_outcome[ $outcome ] ) ) {
 				continue;
 			}
-			$cookies = array();
+			$cookies = [];
 			foreach ( $by_outcome[ $outcome ] as $page ) {
 				$cookies = array_merge( $cookies, $page['cookies'] );
 			}
-			$findings[] = array(
+			$findings[] = [
 				'code'     => $outcome,
 				'severity' => $severity,
 				'pages'    => array_column( $by_outcome[ $outcome ], 'kind' ),
-				'cookies'  => self::PAGE_COOKIE_BLOCKS === $outcome ? array_values( array_unique( $cookies ) ) : array(),
-			);
+				'cookies'  => self::PAGE_COOKIE_BLOCKS === $outcome ? array_values( array_unique( $cookies ) ) : [],
+			];
 		}
 
 		$lost = self::replay_finding( $replay, $custom, $cached > 0 );
@@ -407,45 +409,43 @@ class BotStormRadar_Cache_Check {
 			}
 		);
 		if ( $passed ) {
-			$findings[] = array(
+			$findings[] = [
 				'code'     => 'layer_not_storing',
 				'severity' => self::INFO,
 				'pages'    => array_column( $passed, 'kind' ),
-				'cookies'  => array(),
+				'cookies'  => [],
 				'layers'   => array_values( array_unique( array_merge( ...array_column( $passed, 'passed_by' ) ) ) ),
-			);
+			];
 		}
 
 		$old_nonces = array_filter(
 			$pages,
 			static function ( $page ) {
 				return $page['has_nonce'] && $page['edge_ttl'] > self::NONCE_SAFE_TTL
-					&& in_array( $page['outcome'], array( self::PAGE_CACHED, self::PAGE_COOKIE_BLOCKS, self::PAGE_NOT_STORED ), true );
+					&& in_array( $page['outcome'], [ self::PAGE_CACHED, self::PAGE_COOKIE_BLOCKS, self::PAGE_NOT_STORED ], true );
 			}
 		);
 		if ( $old_nonces ) {
-			$findings[] = array(
+			$findings[] = [
 				'code'     => 'ttl_outlives_nonces',
 				'severity' => self::INFO,
 				'pages'    => array_column( $old_nonces, 'kind' ),
-				'cookies'  => array(),
-			);
+				'cookies'  => [],
+			];
 		}
 
-		return array(
+		return [
 			'verdict'  => $verdict,
 			'pages'    => $pages,
 			'findings' => $findings,
-		);
+		];
 	}
 
 	/**
-	 * A page that is cached for a clean request and not once the visitor
-	 * holds the cookies browsing hands out: one product view can take a
-	 * visitor out of the cache on every page.
+	 * A page that is cached for a clean request and not once the visitor holds the cookies browsing hands out: one product view can take a visitor out of the cache on every page.
 	 *
-	 * @param array|null $replay
-	 * @param array      $custom
+	 * @param array|null $replay       The replay sample (cookies and response), or null.
+	 * @param array      $custom       Extra headers, as read_response() takes them.
 	 * @param bool       $clean_cached Whether anything was cached without cookies.
 	 * @return array|null
 	 */
@@ -457,20 +457,22 @@ class BotStormRadar_Cache_Check {
 		if ( ! empty( $response['error'] ) || ! isset( $response['status'] ) || 200 !== (int) $response['status'] ) {
 			return null;
 		}
-		$read = self::read_response( isset( $response['headers'] ) ? (array) $response['headers'] : array(), $custom );
-		if ( ! in_array( $read['state'], array( self::MISS, self::DYNAMIC, self::BYPASS ), true ) ) {
+		$read = self::read_response( isset( $response['headers'] ) ? (array) $response['headers'] : [], $custom );
+		if ( ! in_array( $read['state'], [ self::MISS, self::DYNAMIC, self::BYPASS ], true ) ) {
 			return null;
 		}
-		return array(
+		return [
 			'code'     => 'cookie_leaves_cache',
 			'severity' => self::FAULT,
-			'pages'    => array( isset( $replay['kind'] ) ? (string) $replay['kind'] : '' ),
+			'pages'    => [ isset( $replay['kind'] ) ? (string) $replay['kind'] : '' ],
 			'cookies'  => array_values( (array) $replay['cookies'] ),
-		);
+		];
 	}
 
 	/**
-	 * @param mixed $value
+	 * Turn a header value into a string, joining a list with commas.
+	 *
+	 * @param mixed $value Value.
 	 * @return string
 	 */
 	private static function flat( $value ) {

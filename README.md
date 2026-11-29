@@ -1,6 +1,8 @@
 # Bot Storm Radar
 
-[![Version](https://img.shields.io/badge/Version-0.7.4-red.svg)](https://github.com/ProWoos-Devs/bot-storm-radar/releases)
+![Bot Storm Radar](assets/banner-1544x500.png)
+
+[![Version](https://img.shields.io/badge/Version-0.8.1-red.svg)](https://github.com/ProWoos-Devs/bot-storm-radar/releases)
 [![WordPress](https://img.shields.io/badge/WordPress-6.0+-blue.svg)](https://wordpress.org/)
 [![PHP Version](https://img.shields.io/badge/PHP-7.4+-purple.svg)](https://php.net/)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-green.svg)](https://www.gnu.org/licenses/gpl-2.0.html)
@@ -9,7 +11,7 @@
 
 Since 0.2 it also protects. A gate that runs before WordPress refuses requests for files only scanners ask for (`.env`, `.git`, backups, other applications' admin pages), and a single address that keeps probing or asking for missing pages can be banned for a while. Address bans start in observe mode: they are listed, nobody is refused, until you switch them on.
 
-> **Current Version: 0.7.4** | **Released: November 21, 2026**
+> **Current Version: 0.8.1** | **Released: November 29, 2026**
 
 ## Why
 
@@ -43,9 +45,36 @@ The radar observes and reports; swarms are never blocked by it. On a quiet site 
 - **AbuseIPDB reports** (this GitHub build only): with an API key saved under Settings, AbuseIPDB reports, a probe ban or would-be ban gets a Report button with a preview of the exact comment, or, in automatic mode, every new probe ban in enforce mode is reported. Only probe trips with recorded paths, never missing-page trips, swarm members or protected addresses; one report per address a day and a daily cap you set. The report goes to `https://api.abuseipdb.com/api/v2/report` with the address, category 21 (19 as well for a fake search-bot claim), the first trip's time and a comment made of the probed paths without query strings, the probe count, the UTC window and the user agent. AbuseIPDB reports are public. Nothing is sent while reporting is off or no key is saved. A free AbuseIPDB account, with its API key saved under Settings, is recommended. Every scanner reported from your site is one more that other sites can refuse, which makes the web a little safer for everyone.
 - **Provider reports** (this GitHub build only): a probe ban or would-be ban gets a Provider report button. It looks up the abuse contact of the address's network with RIPEstat's abuse-contact-finder (`https://stat.ripe.net/data/abuse-contact-finder/data.json`, sending only the address) and shows a plain-text report with a subject, ready to copy or open in your own mail app. The report names the site's domain, the probed paths without query strings, the probe count, the UTC window and the user agent. The plugin never mails the provider. The lookup runs only when you press the button; its answer is kept a week.
 
+## Blocking a swarm the radar detects
+
+The radar detects the swarm and tells you which kinds of request it makes. Blocking it happens in front of WordPress, and the right place depends on what the swarm asks for.
+
+- **Pages a cache can store** (home page, posts, products, categories). Make sure a page cache or CDN really answers them, so a swarm never reaches WordPress. Run **Check now** on the Radar tab. It says which pages are not stored and which cookies take a visitor out of the cache.
+- **Pages a cache cannot store** (search, add to cart, filtered listings, the login page). Limit the request rate for those paths at your CDN or web server, or let your CDN challenge visitors there while the storm lasts.
+- **The WooCommerce checkout.** A swarm that tries stolen cards with a new address for every attempt is refused by [WC Antifraud](https://github.com/ProWoos-Devs/wc-antifraud), a free plugin by the same author.
+
+Banning addresses does not help against a swarm, because each address makes only one or two requests. That is why the plugin's own bans are aimed at single addresses that keep probing.
+
 ## What it does not do yet
 
-Storm mode with the Cloudflare exporter and the challenge, the other exporters (CrowdSec, fail2ban, web-server include), health signals for a database that is down, a capacity estimate, telemetry, multisite. See the roadmap in the design document.
+Storm mode with the Cloudflare exporter and the challenge, the other exporters (CrowdSec, fail2ban, web-server include), health signals for a database that is down, a capacity estimate, multisite. See the roadmap in the design document.
+
+## Usage reports (opt-in)
+
+A swarm rarely visits one site, and each site sees only its own slice of it. Reports from many sites show storms arriving in the same minutes with the same shape, and that is what the weights of the storm score and the default thresholds of later versions are chosen from. A later version can only be checked against storms that were reported, so a site that sends reports makes sure the kind of storm it receives is among them. A report holds numbers about a storm, never an address, a network or a user agent, so it cannot name an attacker, and it does not hold your site's address or name.
+
+Off unless you switch them on. The plugin asks once on its own page; the switch is **Usage reports** on the Settings tab, or `wp bot-storm-radar telemetry on`. With a yes it sends one report a day from WordPress cron to `https://prowoos.com/wp-json/prowoos-telemetry/v1/report`, so that storms can be compared across sites and the default thresholds tuned from real ones. Before a yes nothing is sent and nothing is collected for a report.
+
+A report holds a random install ID (never the site address), versions and environment facts, the detection settings and the learned baseline, counts since the last report, and one summary per finished storm: start to the minute, duration, the peak minute in numbers, totals, requests per request class, search-bot claims by outcome, and how it ended. Never visitor addresses, user-agent strings, URLs or paths, the site address, emails, or the names of cookies, sources and log files. The full list is in `readme.txt` under External services.
+
+```bash
+wp bot-storm-radar telemetry status   # on or off, how the last report went
+wp bot-storm-radar telemetry show     # what a report holds, and the report as it would be sent now
+wp bot-storm-radar telemetry on       # makes a random install ID
+wp bot-storm-radar telemetry send     # send one now
+wp bot-storm-radar telemetry off      # stops the reports, deletes the install ID here
+wp bot-storm-radar telemetry delete   # also has the receiver delete what it stored
+```
 
 ## Requirements
 
@@ -133,6 +162,7 @@ Behind a page cache PHP sees mostly cache misses, so the site's "slow request" m
 - `botstormradar_known_classes( array $classes )` extends the fixed set of classes the metrics enumerate.
 - `botstormradar_cache_check_pages( array $pages )` changes the pages the page cache check requests, kind => URL. URLs off the site are dropped.
 - `botstormradar_cache_check_readers( array $readers )` adds cache headers, header name => callable returning `hit`, `miss`, `dynamic` or `bypass`.
+- `botstormradar_storm_ended( array $storm, string $source )` fires when a storm is over and the state is back to calm, with its start, end, peak and highest rung.
 - `botstormradar_actions( BotStormRadar_Actions[] $actions )` attaches implementations of the `BotStormRadar_Actions` interface, which later releases use for enforcement and export.
 
 ## Development

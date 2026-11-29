@@ -32,6 +32,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Decides which addresses may be banned and keeps the record of recent administrators.
+ */
 class BotStormRadar_Guard {
 
 	const ADMINS_OPTION = 'botstormradar_admin_addresses';
@@ -57,14 +60,19 @@ class BotStormRadar_Guard {
 	 */
 	public static $lists_override = null;
 
+	/**
+	 * Register the hook that notes administrator activity.
+	 */
 	public static function init() {
 		// Zero accepted arguments: do_action() passes an empty string otherwise,
 		// which note_admin() would take as its time.
-		add_action( 'admin_init', array( __CLASS__, 'note_admin' ), 1, 0 );
+		add_action( 'admin_init', [ __CLASS__, 'note_admin' ], 1, 0 );
 	}
 
 	/**
-	 * @param string   $ip
+	 * Tell whether an address may be banned.
+	 *
+	 * @param string   $ip         IP address.
 	 * @param int|null $prefix_len Null for a single address.
 	 * @return bool
 	 */
@@ -75,8 +83,8 @@ class BotStormRadar_Guard {
 	/**
 	 * Why a ban is refused, '' when it is allowed.
 	 *
-	 * @param string   $ip
-	 * @param int|null $prefix_len
+	 * @param string   $ip         IP address.
+	 * @param int|null $prefix_len Prefix length of the range, or null for a single address.
 	 * @return string invalid | too-wide | private | cloudflare | proxy | allowlist | admin | bot | ''
 	 */
 	public static function refusal( $ip, $prefix_len = null ) {
@@ -86,7 +94,7 @@ class BotStormRadar_Guard {
 		}
 		$net    = $key['ip_text'];
 		$v6     = false !== strpos( $net, ':' );
-		$single = $key['prefix_len'] === ( $v6 ? 128 : 32 );
+		$single = ( $v6 ? 128 : 32 ) === $key['prefix_len'];
 		if ( ! $single && $key['prefix_len'] < ( $v6 ? self::MIN_PREFIX_V6 : self::MIN_PREFIX_V4 ) ) {
 			return 'too-wide';
 		}
@@ -117,21 +125,20 @@ class BotStormRadar_Guard {
 			return call_user_func( self::$lists_override );
 		}
 		$opts = BotStormRadar_Helpers::get_options();
-		return array(
+		return [
 			'cloudflare' => BotStormRadar_Client_IP::cloudflare_ranges(),
 			'proxy'      => BotStormRadar_Helpers::parse_list( $opts['trusted_proxies'] ?? '' ),
 			'allowlist'  => BotStormRadar_Helpers::parse_list( $opts['allowlist'] ?? '' ),
 			'admin'      => self::admin_addresses(),
 			'bot'        => self::verified_bots(),
-		);
+		];
 	}
 
 	/**
-	 * Whether two CIDR ranges (or addresses) share any address: same family,
-	 * and one contains the other's network address.
+	 * Whether two CIDR ranges (or addresses) share any address: same family, and one contains the other's network address.
 	 *
-	 * @param string $a
-	 * @param string $b
+	 * @param string $a First CIDR range or address.
+	 * @param string $b Second CIDR range or address.
 	 * @return bool
 	 */
 	public static function overlaps( $a, $b ) {
@@ -169,12 +176,9 @@ class BotStormRadar_Guard {
 		}
 		$is_new       = $last <= $now - self::ADMIN_TTL;
 		$known[ $ip ] = $now;
-		$known        = array_filter(
-			$known,
-			function ( $t ) use ( $now ) {
-				return (int) $t > $now - self::ADMIN_TTL;
-			}
-		);
+		$known        = array_filter( $known, function ( $t ) use ( $now ) {
+			return (int) $t > $now - self::ADMIN_TTL;
+		} );
 		arsort( $known );
 		update_option( self::ADMINS_OPTION, array_slice( $known, 0, self::ADMINS_CAP, true ), false );
 		if ( $is_new ) {
@@ -184,22 +188,24 @@ class BotStormRadar_Guard {
 	}
 
 	/**
+	 * Return the stored records of when administrators were last seen.
+	 *
 	 * @return array ip => last seen
 	 */
 	public static function admin_records() {
-		$r = get_option( self::ADMINS_OPTION, array() );
-		return is_array( $r ) ? $r : array();
+		$r = get_option( self::ADMINS_OPTION, [] );
+		return is_array( $r ) ? $r : [];
 	}
 
 	/**
 	 * Administrator addresses seen in the last 24 hours.
 	 *
-	 * @param int|null $now
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return string[]
 	 */
 	public static function admin_addresses( $now = null ) {
 		$now = null === $now ? time() : (int) $now;
-		$out = array();
+		$out = [];
 		foreach ( self::admin_records() as $ip => $t ) {
 			if ( (int) $t > $now - self::ADMIN_TTL ) {
 				$out[] = (string) $ip;
@@ -213,12 +219,12 @@ class BotStormRadar_Guard {
 	/**
 	 * Addresses with a verified search-bot verdict still in force.
 	 *
-	 * @param int|null $now
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return string[]
 	 */
 	public static function verified_bots( $now = null ) {
 		$now = null === $now ? time() : (int) $now;
-		$out = array();
+		$out = [];
 		foreach ( BotStormRadar_Good_Bots::recent() as $ip => $r ) {
 			if ( 'verified' === ( $r['v'] ?? '' ) && (int) ( $r['t'] ?? 0 ) > $now - BotStormRadar_Good_Bots::VERDICT_TTL ) {
 				$out[] = (string) $ip;
@@ -228,7 +234,9 @@ class BotStormRadar_Guard {
 	}
 
 	/**
-	 * @param string $ip
+	 * Tell whether an address was verified as a search bot.
+	 *
+	 * @param string $ip IP address.
 	 * @return bool
 	 */
 	public static function is_verified_bot( $ip ) {

@@ -33,6 +33,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * The ban tables, the would-be bans of observe mode and the generation that voids provisional bans.
+ */
 class BotStormRadar_Bans {
 
 	/**
@@ -67,9 +70,11 @@ class BotStormRadar_Bans {
 	/**
 	 * Export statuses that keep an expired row alive (removal still owed).
 	 */
-	const OPEN_EXPORT_STATUSES = array( 'pending', 'failed' );
+	const OPEN_EXPORT_STATUSES = [ 'pending', 'failed' ];
 
 	/**
+	 * Return the name of the bans table.
+	 *
 	 * @return string
 	 */
 	public static function table() {
@@ -78,6 +83,8 @@ class BotStormRadar_Bans {
 	}
 
 	/**
+	 * Return the name of the table that tracks reports of bans to outside services.
+	 *
 	 * @return string
 	 */
 	public static function exports_table() {
@@ -98,37 +105,41 @@ class BotStormRadar_Bans {
 	/**
 	 * Settings whose change voids provisional bans decided before it.
 	 */
-	const GENERATION_SETTINGS = array( 'ban_mode', 'probe_refusal', 'probe_extra', 'probe_allow', 'allowlist', 'trusted_proxies', 'trust_all_forwarding' );
+	const GENERATION_SETTINGS = [ 'ban_mode', 'probe_refusal', 'probe_extra', 'probe_allow', 'allowlist', 'trusted_proxies', 'trust_all_forwarding' ];
 
 	const WOULD_OPTION       = 'botstormradar_would_bans';
 	const HAND_UNBANS_OPTION = 'botstormradar_hand_unbans';
-	const WOULD_CAP          = 200;
+	const WOULD_CAP    = 200;
 
+	/**
+	 * Register the daily cleanup and the settings-change hooks.
+	 */
 	public static function init() {
 		// Daily, on the shared list-refresh hook.
-		add_action( BotStormRadar_Client_IP::CRON_HOOK, array( __CLASS__, 'cleanup' ), 30, 0 );
+		add_action( BotStormRadar_Client_IP::CRON_HOOK, [ __CLASS__, 'cleanup' ], 30, 0 );
 		// Before the state rebuild (priority 10), so the file carries the new number.
-		add_action( 'update_option_' . Bot_Storm_Radar::OPTION_KEY, array( __CLASS__, 'settings_changed' ), 5, 2 );
+		add_action( 'update_option_' . Bot_Storm_Radar::OPTION_KEY, [ __CLASS__, 'settings_changed' ], 5, 2 );
 	}
 
 	/**
 	 * Raise the generation when a setting that affects bans changed (any
 	 * `trip_*` key too).
 	 *
-	 * @param mixed $old
-	 * @param mixed $new
+	 * @param mixed $old_value Settings before the update.
+	 * @param mixed $new_value Settings after the update.
+	 * @return void
 	 */
-	public static function settings_changed( $old, $new ) {
-		$old  = is_array( $old ) ? $old : array();
-		$new  = is_array( $new ) ? $new : array();
+	public static function settings_changed( $old_value, $new_value ) {
+		$old_value  = is_array( $old_value ) ? $old_value : [];
+		$new_value  = is_array( $new_value ) ? $new_value : [];
 		$keys = self::GENERATION_SETTINGS;
-		foreach ( array_merge( array_keys( $old ), array_keys( $new ) ) as $k ) {
+		foreach ( array_merge( array_keys( $old_value ), array_keys( $new_value ) ) as $k ) {
 			if ( 0 === strpos( (string) $k, 'trip_' ) ) {
 				$keys[] = $k;
 			}
 		}
 		foreach ( array_unique( $keys ) as $k ) {
-			if ( ( $old[ $k ] ?? null ) != ( $new[ $k ] ?? null ) ) { // phpcs:ignore WordPress.PHP.StrictComparisons, Universal.Operators.StrictComparisons -- '1' and 1 are the same setting.
+			if ( ( $old_value[ $k ] ?? null ) != ( $new_value[ $k ] ?? null ) ) { // phpcs:ignore WordPress.PHP.StrictComparisons, Universal.Operators.StrictComparisons -- '1' and 1 are the same setting.
 				self::bump_generation();
 				return;
 			}
@@ -136,47 +147,42 @@ class BotStormRadar_Bans {
 	}
 
 	/**
-	 * Record a would-be ban (observe mode) for the Bans tab: per address the
-	 * reason, first and last time, count and the latest evidence, capped at
-	 * WOULD_CAP addresses (oldest dropped). Never a ban, never through the
-	 * table. Protected addresses are not recorded.
+	 * Record a would-be ban (observe mode) for the Bans tab: per address the reason, first and last time, count and the latest evidence, capped at WOULD_CAP addresses (oldest dropped). Never a ban, never through the table. Protected addresses are not recorded.
 	 *
-	 * @param string $ip
-	 * @param string $reason
-	 * @param array  $evidence
-	 * @param int    $at
+	 * @param string $ip       IP address.
+	 * @param string $reason   Ban reason: probe or 404.
+	 * @param array  $evidence Evidence recorded for the ban.
+	 * @param int    $at       Unix time of the trip.
 	 * @return bool
 	 */
 	public static function would_ban( $ip, $reason, array $evidence, $at ) {
 		if ( ! BotStormRadar_Guard::may_ban( $ip ) ) {
 			return false;
 		}
-		$list = get_option( self::WOULD_OPTION, array() );
-		$list = is_array( $list ) ? $list : array();
-		$cur  = $list[ $ip ] ?? array(
-			'first' => (int) $at,
-			'count' => 0,
-		);
+		$list = get_option( self::WOULD_OPTION, [] );
+		$list = is_array( $list ) ? $list : [];
+		$cur  = $list[ $ip ] ?? [ 'first' => (int) $at, 'count' => 0 ];
 		unset( $list[ $ip ] );
-		$list = array(
-			$ip => array(
-				'reason'   => substr( sanitize_key( (string) $reason ), 0, 40 ),
-				'first'    => (int) $cur['first'],
-				'last'     => (int) $at,
-				'count'    => (int) $cur['count'] + 1,
-				'evidence' => self::bound_evidence( $evidence ),
-			),
-		) + $list;
+		$entry = [
+			'reason'   => substr( sanitize_key( (string) $reason ), 0, 40 ),
+			'first'    => (int) $cur['first'],
+			'last'     => (int) $at,
+			'count'    => (int) $cur['count'] + 1,
+			'evidence' => self::bound_evidence( $evidence ),
+		];
+		$list  = [ $ip => $entry ] + $list;
 		update_option( self::WOULD_OPTION, array_slice( $list, 0, self::WOULD_CAP, true ), false );
 		return true;
 	}
 
 	/**
+	 * Return the bans that observe mode would have made, newest first.
+	 *
 	 * @return array ip => reason, first, last, count, evidence (newest first)
 	 */
 	public static function would_bans() {
-		$l = get_option( self::WOULD_OPTION, array() );
-		return is_array( $l ) ? $l : array();
+		$l = get_option( self::WOULD_OPTION, [] );
+		return is_array( $l ) ? $l : [];
 	}
 
 	// ── Schema ────────────────────────────────────────────────────────
@@ -239,8 +245,7 @@ class BotStormRadar_Bans {
 		$exports = self::exports_table();
 
 		// dbDelta wants two spaces after PRIMARY KEY and one field per line.
-		dbDelta(
-			"CREATE TABLE {$bans} (
+		dbDelta( "CREATE TABLE {$bans} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   address varbinary(16) NOT NULL,
   prefix_len tinyint(3) unsigned NOT NULL,
@@ -258,11 +263,9 @@ class BotStormRadar_Bans {
   UNIQUE KEY address_prefix (address,prefix_len),
   KEY expires_at (expires_at),
   KEY unbanned_at (unbanned_at)
-) {$charset};"
-		);
+) {$charset};" );
 
-		dbDelta(
-			"CREATE TABLE {$exports} (
+		dbDelta( "CREATE TABLE {$exports} (
   id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   ban_id bigint(20) unsigned NOT NULL,
   layer varchar(20) NOT NULL,
@@ -274,18 +277,15 @@ class BotStormRadar_Bans {
   PRIMARY KEY  (id),
   UNIQUE KEY ban_layer (ban_id,layer),
   KEY status (status)
-) {$charset};"
-		);
+) {$charset};" );
 
 		$locks = self::locks_table();
-		dbDelta(
-			"CREATE TABLE {$locks} (
+		dbDelta( "CREATE TABLE {$locks} (
   name varchar(64) NOT NULL,
   expires_at int(10) unsigned NOT NULL,
   owner char(16) NOT NULL,
   PRIMARY KEY  (name)
-) {$charset};"
-		);
+) {$charset};" );
 
 		$ok = self::tables_exist();
 		if ( $ok ) {
@@ -310,7 +310,7 @@ class BotStormRadar_Bans {
 		$wpdb->query( 'DROP TABLE IF EXISTS ' . self::table() ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter -- table name from $wpdb->prefix.
 		// The tables of 0.2.x, where the plugin was never loaded after the
 		// update (its settings are still under the old name, so they are ours).
-		foreach ( BotStormRadar_Migration::is_old_install() ? array_keys( BotStormRadar_Migration::TABLES ) : array() as $old ) {
+		foreach ( BotStormRadar_Migration::is_old_install() ? array_keys( BotStormRadar_Migration::TABLES ) : [] as $old ) {
 			$wpdb->query( 'DROP TABLE IF EXISTS `' . $wpdb->prefix . $old . '`' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.DirectDatabaseQuery,WordPress.DB.DirectDatabaseQuery.SchemaChange,PluginCheck.Security.DirectDB.UnescapedDBParameter -- table name from $wpdb->prefix and a constant.
 		}
 		delete_option( self::DB_VERSION_OPTION );
@@ -322,11 +322,9 @@ class BotStormRadar_Bans {
 	// ── Keys ──────────────────────────────────────────────────────────
 
 	/**
-	 * The ban key for an address and prefix length: the network address in
-	 * binary form (host bits cleared) and its text. A single address is /32
-	 * (IPv4) or /128 (IPv6).
+	 * The ban key for an address and prefix length: the network address in binary form (host bits cleared) and its text. A single address is /32 (IPv4) or /128 (IPv6).
 	 *
-	 * @param string   $ip
+	 * @param string   $ip         IP address.
 	 * @param int|null $prefix_len Null for a single address.
 	 * @return array|null {address: binary, prefix_len: int, ip_text: string}
 	 */
@@ -345,23 +343,22 @@ class BotStormRadar_Bans {
 		$out  = substr( $bin, 0, $full );
 		if ( $rest > 0 ) {
 			$out .= chr( ord( $bin[ $full ] ) & ( ( 0xFF << ( 8 - $rest ) ) & 0xFF ) );
-			++$full;
+			$full++;
 		}
 		$out .= str_repeat( "\0", strlen( $bin ) - $full );
-		return array(
+		return [
 			'address'    => $out,
 			'prefix_len' => $len,
 			'ip_text'    => inet_ntop( $out ),
-		);
+		];
 	}
 
 	// ── Changes (each one statement) ─────────────────────────────────
 
 	/**
-	 * Record a trip: create the ban or extend it. Returns the ban id, or 0
-	 * when the address is not valid or the query failed.
+	 * Record a trip: create the ban or extend it. Returns the ban id, or 0 when the address is not valid or the query failed.
 	 *
-	 * @param string   $ip
+	 * @param string   $ip         IP address.
 	 * @param int      $ttl        Seconds the ban lasts from now.
 	 * @param string   $reason     Trip class (probe, 404, manual, ...).
 	 * @param array    $evidence   paths, user_agents (lists), anything else scalar.
@@ -370,7 +367,7 @@ class BotStormRadar_Bans {
 	 * @param int|null $now        Tests.
 	 * @return int
 	 */
-	public static function trip( $ip, $ttl, $reason, array $evidence = array(), $origin = '', $prefix_len = null, $now = null ) {
+	public static function trip( $ip, $ttl, $reason, array $evidence = [], $origin = '', $prefix_len = null, $now = null ) {
 		global $wpdb;
 		$key = self::key( $ip, $prefix_len );
 		if ( null === $key || (int) $ttl <= 0 ) {
@@ -421,12 +418,11 @@ class BotStormRadar_Bans {
 	}
 
 	/**
-	 * Lift a ban now. Returns true when an active ban was lifted. Raises the
-	 * generation so provisional bans decided before it stop applying.
+	 * Lift a ban now. Returns true when an active ban was lifted. Raises the generation so provisional bans decided before it stop applying.
 	 *
-	 * @param string   $ip
+	 * @param string   $ip         IP address.
 	 * @param int      $by         User id who lifted it (0 = system).
-	 * @param int|null $prefix_len
+	 * @param int|null $prefix_len Prefix length of the range, or null for the single address.
 	 * @param int|null $now        Tests.
 	 * @return bool
 	 */
@@ -541,16 +537,15 @@ class BotStormRadar_Bans {
 			),
 			ARRAY_A
 		);
-		return is_array( $rows ) ? $rows : array();
+		return is_array( $rows ) ? $rows : [];
 	}
 
 	/**
-	 * Rows for the Bans tab: in force now, or ended within the last $days
-	 * days, newest first, evidence decoded.
+	 * Rows for the Bans tab: in force now, or ended within the last $days days, newest first, evidence decoded.
 	 *
-	 * @param int      $days
-	 * @param int      $limit
-	 * @param int|null $now
+	 * @param int      $days  Days back to include bans that ended.
+	 * @param int      $limit Most rows to return.
+	 * @param int|null $now   Unix timestamp; the current time when omitted.
 	 * @return array[]
 	 */
 	public static function listing( $days = 7, $limit = 200, $now = null ) {
@@ -566,7 +561,7 @@ class BotStormRadar_Bans {
 			),
 			ARRAY_A
 		);
-		$rows  = is_array( $rows ) ? $rows : array();
+		$rows = is_array( $rows ) ? $rows : [];
 		foreach ( $rows as &$r ) {
 			$r['evidence'] = json_decode( (string) $r['evidence'], true );
 			$r['active']   = (int) $r['expires_at'] > $now && 0 === (int) $r['unbanned_at'];
@@ -588,7 +583,7 @@ class BotStormRadar_Bans {
 	/**
 	 * Keys unbanned by hand since a time (the gate's recent-unban list).
 	 *
-	 * @param int $since
+	 * @param int $since Unix time to look back to.
 	 * @return array[] ip_text, prefix_len, unbanned_at
 	 */
 	public static function recent_unbans( $since ) {
@@ -601,14 +596,14 @@ class BotStormRadar_Bans {
 			),
 			ARRAY_A
 		);
-		return is_array( $rows ) ? $rows : array();
+		return is_array( $rows ) ? $rows : [];
 	}
 
 	/**
 	 * One ban row by key, evidence decoded, or null.
 	 *
-	 * @param string   $ip
-	 * @param int|null $prefix_len
+	 * @param string   $ip         IP address.
+	 * @param int|null $prefix_len Prefix length of the range, or null for the single address.
 	 * @return array|null
 	 */
 	public static function get( $ip, $prefix_len = null ) {
@@ -634,21 +629,20 @@ class BotStormRadar_Bans {
 	}
 
 	/**
-	 * Cut evidence to the limits: lists to EVIDENCE_ENTRIES entries of
-	 * EVIDENCE_CHARS characters, scalars to EVIDENCE_CHARS, nothing nested.
+	 * Cut evidence to the limits: lists to EVIDENCE_ENTRIES entries of EVIDENCE_CHARS characters, scalars to EVIDENCE_CHARS, nothing nested.
 	 *
-	 * @param array $evidence
+	 * @param array $evidence Evidence recorded for the ban.
 	 * @return array
 	 */
 	public static function bound_evidence( array $evidence ) {
-		$out = array();
+		$out = [];
 		foreach ( $evidence as $k => $v ) {
 			$k = substr( sanitize_key( (string) $k ), 0, 40 );
 			if ( '' === $k ) {
 				continue;
 			}
 			if ( is_array( $v ) ) {
-				$list = array();
+				$list = [];
 				foreach ( array_slice( array_values( $v ), -self::EVIDENCE_ENTRIES ) as $item ) {
 					if ( is_scalar( $item ) ) {
 						$list[] = mb_substr( (string) $item, 0, self::EVIDENCE_CHARS );

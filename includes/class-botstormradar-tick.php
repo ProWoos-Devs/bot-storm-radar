@@ -13,6 +13,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * The minute tick: scores the finished minute, advances the state machine and does the housekeeping.
+ */
 class BotStormRadar_Tick {
 
 	const HOOK       = 'botstormradar_tick';
@@ -22,14 +25,19 @@ class BotStormRadar_Tick {
 	const LATE_AFTER = 90;
 
 	/**
+	 * Whether this request ran the tick inline.
+	 *
 	 * @var bool Whether this request ran the tick inline.
 	 */
 	private static $ran_inline = false;
 
+	/**
+	 * Register the tick hooks.
+	 */
 	public static function init() {
-		add_action( self::HOOK, array( __CLASS__, 'run' ) );
+		add_action( self::HOOK, [ __CLASS__, 'run' ] );
 		// 0 arguments: do_action( 'init' ) passes '', which would read as "not allowed".
-		add_action( 'init', array( __CLASS__, 'restore' ), 10, 0 );
+		add_action( 'init', [ __CLASS__, 'restore' ], 10, 0 );
 	}
 
 	/**
@@ -55,12 +63,18 @@ class BotStormRadar_Tick {
 		return (bool) wp_next_scheduled( self::HOOK );
 	}
 
+	/**
+	 * Schedule the per-minute tick, unless it is scheduled already.
+	 */
 	public static function schedule() {
 		if ( ! wp_next_scheduled( self::HOOK ) ) {
 			wp_schedule_event( time() + 60, 'botstormradar_minute', self::HOOK );
 		}
 	}
 
+	/**
+	 * Remove every scheduled tick.
+	 */
 	public static function unschedule() {
 		$ts = wp_next_scheduled( self::HOOK );
 		while ( $ts ) {
@@ -70,25 +84,19 @@ class BotStormRadar_Tick {
 	}
 
 	/**
+	 * Return when the tick last ran and what ran it.
+	 *
 	 * @return array last_minute, last_run, source
 	 */
 	public static function status() {
-		$s = get_option( self::OPTION, array() );
-		return wp_parse_args(
-			is_array( $s ) ? $s : array(),
-			array(
-				'last_minute' => 0,
-				'last_run'    => 0,
-				'source'      => '',
-			)
-		);
+		$s = get_option( self::OPTION, [] );
+		return wp_parse_args( is_array( $s ) ? $s : [], [ 'last_minute' => 0, 'last_run' => 0, 'source' => '' ] );
 	}
 
 	/**
-	 * Process every finished minute since the last run (bounded). Returns
-	 * the rows computed, or false when another tick holds the lock.
+	 * Process every finished minute since the last run (bounded). Returns the rows computed, or false when another tick holds the lock.
 	 *
-	 * @param int|null $now
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return array|false
 	 */
 	public static function run( $now = null ) {
@@ -100,23 +108,23 @@ class BotStormRadar_Tick {
 		}
 		self::refresh_options();
 		$switched = self::switch_to_site_locale();
-		$now      = null === $now ? time() : (int) $now;
-		$status   = self::status();
-		$current  = BotStormRadar_Helpers::minute( $now );
-		$target   = $current - 1;
-		$last     = (int) $status['last_minute'];
+		$now     = null === $now ? time() : (int) $now;
+		$status  = self::status();
+		$current = BotStormRadar_Helpers::minute( $now );
+		$target  = $current - 1;
+		$last    = (int) $status['last_minute'];
 		// github-build-only:start
 		// What the early gate refused comes in through its channel. A minute is
 		// drained once it ended at least BotStormRadar_Channel::GRACE seconds ago; a tick
 		// inside that grace leaves the last minute for the next tick, so its
 		// row includes the gate's count.
 		if ( $now - $current * 60 < BotStormRadar_Channel::GRACE ) {
-			--$target;
+			$target--;
 		}
 		BotStormRadar_Channel_Drain::run( $now, $last > 0 ? $last : null );
-		// github-build-only:end
-		$from = $last > 0 ? max( $last + 1, $target - self::MAX_BACK + 1 ) : $target;
-		$rows = array();
+		// github-build-only:end.
+		$from    = $last > 0 ? max( $last + 1, $target - self::MAX_BACK + 1 ) : $target;
+		$rows    = [];
 
 		for ( $m = $from; $m <= $target; $m++ ) {
 			$row = BotStormRadar_Metrics::compute_minute( $m );
@@ -129,15 +137,11 @@ class BotStormRadar_Tick {
 		BotStormRadar_Good_Bots::verify_pending();
 		BotStormRadar_Trips::process_pending( $now );
 
-		update_option(
-			self::OPTION,
-			array(
-				'last_minute' => max( $target, $last ),
-				'last_run'    => $now,
-				'source'      => self::$ran_inline ? 'inline' : ( wp_doing_cron() ? 'cron' : 'direct' ),
-			),
-			true
-		);
+		update_option( self::OPTION, [
+			'last_minute' => max( $target, $last ),
+			'last_run'    => $now,
+			'source'      => self::$ran_inline ? 'inline' : ( wp_doing_cron() ? 'cron' : 'direct' ),
+		], true );
 
 		BotStormRadar_Counters::delete( self::LOCK );
 		if ( $switched ) {
@@ -159,7 +163,7 @@ class BotStormRadar_Tick {
 	 */
 	private static function refresh_options() {
 		wp_cache_delete( 'alloptions', 'options' );
-		foreach ( array( self::OPTION, BotStormRadar_Storm::STATE_OPTION, BotStormRadar_Storage::TRANSITIONS, BotStormRadar_Storage::CHUNK_INDEX, Bot_Storm_Radar::OPTION_KEY ) as $name ) {
+		foreach ( [ self::OPTION, BotStormRadar_Storm::STATE_OPTION, BotStormRadar_Storage::TRANSITIONS, BotStormRadar_Storage::CHUNK_INDEX, Bot_Storm_Radar::OPTION_KEY ] as $name ) {
 			wp_cache_delete( $name, 'options' );
 		}
 		BotStormRadar_Helpers::flush_options();
@@ -180,7 +184,7 @@ class BotStormRadar_Tick {
 		}
 		$site = (string) get_option( 'WPLANG', '' );
 		$site = '' === $site ? 'en_US' : $site;
-		if ( $site === determine_locale() ) {
+		if ( determine_locale() === $site ) {
 			return false;
 		}
 		return (bool) switch_to_locale( $site );

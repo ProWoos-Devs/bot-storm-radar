@@ -17,6 +17,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Records one classified event per request into the counters, at shutdown.
+ */
 class BotStormRadar_Recorder {
 
 	/**
@@ -30,20 +33,27 @@ class BotStormRadar_Recorder {
 	const UA_SAMPLE_LENGTH = 120;
 
 	/**
+	 * Whether this request was recorded already.
+	 *
 	 * @var bool
 	 */
 	private static $recorded = false;
 
 	/**
+	 * Seconds spent recording this request.
+	 *
 	 * @var float Seconds spent in ingest() for this request (overhead report).
 	 */
 	private static $spent = 0.0;
 
+	/**
+	 * Register the hooks that classify late and record the request.
+	 */
 	public static function init() {
-		add_action( 'template_redirect', array( __CLASS__, 'late_classify' ), PHP_INT_MAX );
+		add_action( 'template_redirect', [ __CLASS__, 'late_classify' ], PHP_INT_MAX );
 		// Last on shutdown: WordPress has flushed its output buffers by then,
 		// so under PHP-FPM the response can be handed to the client first.
-		add_action( 'shutdown', array( __CLASS__, 'record' ), PHP_INT_MAX );
+		add_action( 'shutdown', [ __CLASS__, 'record' ], PHP_INT_MAX );
 	}
 
 	/**
@@ -96,7 +106,7 @@ class BotStormRadar_Recorder {
 			return;
 		}
 		self::$recorded = true;
-		$event          = self::event_from_request();
+		$event = self::event_from_request();
 		if ( '' === $event['ip'] ) {
 			return;
 		}
@@ -115,7 +125,7 @@ class BotStormRadar_Recorder {
 		if ( defined( 'BOTSTORMRADAR_DEBUG_TIMING' ) && BOTSTORMRADAR_DEBUG_TIMING ) {
 			error_log( sprintf( '[Bot Storm Radar] timing: record %.3f ms on %s, class %s, request %d ms', self::$spent * 1000, BotStormRadar_Counters::backend(), $event['class'], $event['ms'] ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
 		}
-		// github-build-only:end
+		// github-build-only:end.
 
 		if ( 'beacon' !== $event['class'] ) {
 			BotStormRadar_Tick::maybe_run_inline();
@@ -123,12 +133,14 @@ class BotStormRadar_Recorder {
 	}
 
 	/**
+	 * Build the event of the current request.
+	 *
 	 * @return array
 	 */
 	public static function event_from_request() {
 		$start = isset( $_SERVER['REQUEST_TIME_FLOAT'] ) ? (float) $_SERVER['REQUEST_TIME_FLOAT'] : microtime( true );
 		$code  = function_exists( 'http_response_code' ) ? http_response_code() : 200;
-		return array(
+		return [
 			'class'   => BotStormRadar_Classifier::get_class(),
 			'detail'  => BotStormRadar_Classifier::get_detail(),
 			'ip'      => (string) BotStormRadar_Client_IP::resolve(),
@@ -137,15 +149,13 @@ class BotStormRadar_Recorder {
 			'status'  => is_int( $code ) ? $code : 200,
 			'ms'      => (int) round( ( microtime( true ) - $start ) * 1000 ),
 			'method'  => isset( $_SERVER['REQUEST_METHOD'] ) && is_string( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : 'GET',
-		);
+		];
 	}
 
 	/**
-	 * Page 404s per address and minute (assets are their own class and never
-	 * get here). The request that reaches the count trips, once per minute.
-	 * Live requests only; log sources never trip.
+	 * Page 404s per address and minute (assets are their own class and never get here). The request that reaches the count trips, once per minute. Live requests only; log sources never trip.
 	 *
-	 * @param array $e
+	 * @param array $e Event of the request.
 	 * @return string BotStormRadar_Trips::trip() result, or ''.
 	 */
 	public static function trip_404( array $e ) {
@@ -160,13 +170,13 @@ class BotStormRadar_Recorder {
 			return '';
 		}
 		BotStormRadar_Counters::flush();
-		$ev = array(
+		$ev = [
 			'by'         => 'radar',
 			'page_404s'  => $n,
 			'last_path'  => substr( (string) BotStormRadar_Helpers::request_path(), 0, 200 ),
 			'user_agent' => (string) ( $e['ua'] ?? '' ),
 			'minute'     => gmdate( 'Y-m-d H:i', $minute * 60 ) . ' UTC',
-		);
+		];
 		return BotStormRadar_Trips::trip( $ip, '404', $ev, 'radar', BotStormRadar_Good_Bots::claimed( (string) ( $e['ua'] ?? '' ) ) );
 	}
 
@@ -262,6 +272,7 @@ class BotStormRadar_Recorder {
 		if ( '' !== $session && 1 === BotStormRadar_Counters::incr( $m . 'sess:' . $session ) ) {
 			BotStormRadar_Counters::incr( $m . 'sessions' );
 		}
+
 
 		$status = (int) ( $e['status'] ?? 200 );
 		if ( $status >= 500 ) {

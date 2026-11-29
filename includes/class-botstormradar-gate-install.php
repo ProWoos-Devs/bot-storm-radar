@@ -38,6 +38,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Installs the gate: writes its generated copy and the mu-plugin loader that includes it.
+ */
 class BotStormRadar_Gate_Install {
 
 	const LOADER_FILE   = 'loader.php';
@@ -58,23 +61,25 @@ class BotStormRadar_Gate_Install {
 	/**
 	 * The source files bundled into a gate copy, in order.
 	 */
-	const SOURCES = array( 'class-botstormradar-ip-resolver.php', 'class-botstormradar-state-reader.php', 'class-botstormradar-probe.php', 'class-botstormradar-decision.php', 'class-botstormradar-channel.php', 'class-botstormradar-gate.php' );
+	const SOURCES = [ 'class-botstormradar-ip-resolver.php', 'class-botstormradar-state-reader.php', 'class-botstormradar-probe.php', 'class-botstormradar-decision.php', 'class-botstormradar-channel.php', 'class-botstormradar-gate.php' ];
 
 	/**
 	 * Source class => class name inside the bundle. BotStormRadar_Gate first: the
 	 * pattern is anchored on word boundaries, so it never touches the
 	 * BOTSTORMRADAR_GATE constants or the already-renamed names.
 	 */
-	const RENAMES = array(
+	const RENAMES = [
 		'BotStormRadar_Gate'         => 'BotStormRadar_Gate_Runner',
 		'BotStormRadar_IP_Resolver'  => 'BotStormRadar_Gate_IP_Resolver',
 		'BotStormRadar_State_Reader' => 'BotStormRadar_Gate_State_Reader',
 		'BotStormRadar_Probe'        => 'BotStormRadar_Gate_Probe',
 		'BotStormRadar_Decision'     => 'BotStormRadar_Gate_Decision',
 		'BotStormRadar_Channel'      => 'BotStormRadar_Gate_Channel',
-	);
+	];
 
 	/**
+	 * The last error message.
+	 *
 	 * @var string
 	 */
 	private static $error = '';
@@ -87,10 +92,13 @@ class BotStormRadar_Gate_Install {
 	const STATUS_OPTION = 'botstormradar_gate_install';
 	const RETRY_AFTER   = 5 * MINUTE_IN_SECONDS;
 
+	/**
+	 * Register the daily hooks and retry an install that is still pending.
+	 */
 	public static function init() {
 		// Daily, on the shared list-refresh hook.
-		add_action( BotStormRadar_Client_IP::CRON_HOOK, array( __CLASS__, 'finish_move' ), 45, 0 );
-		add_action( BotStormRadar_Client_IP::CRON_HOOK, array( __CLASS__, 'retire' ), 50, 0 );
+		add_action( BotStormRadar_Client_IP::CRON_HOOK, [ __CLASS__, 'finish_move' ], 45, 0 );
+		add_action( BotStormRadar_Client_IP::CRON_HOOK, [ __CLASS__, 'retire' ], 50, 0 );
 		self::maybe_retry();
 	}
 
@@ -125,13 +133,13 @@ class BotStormRadar_Gate_Install {
 		$attempts = '' === $error ? 0 : ( BOTSTORMRADAR_VERSION === $last['version'] && ! $last['ok'] ? $last['attempts'] + 1 : 1 );
 		update_option(
 			self::STATUS_OPTION,
-			array(
+			[
 				'version'  => BOTSTORMRADAR_VERSION,
 				'ok'       => '' === $error,
 				'error'    => $error,
 				'at'       => $now,
 				'attempts' => $attempts,
-			),
+			],
 			true
 		);
 		return '' === $error;
@@ -143,15 +151,15 @@ class BotStormRadar_Gate_Install {
 	 * @return array {version: string, ok: bool, error: string, at: int, attempts: int}
 	 */
 	public static function install_status() {
-		$s = get_option( self::STATUS_OPTION, array() );
-		$s = is_array( $s ) ? $s : array();
-		return array(
+		$s = get_option( self::STATUS_OPTION, [] );
+		$s = is_array( $s ) ? $s : [];
+		return [
 			'version'  => (string) ( $s['version'] ?? '' ),
 			'ok'       => ! empty( $s['ok'] ),
 			'error'    => (string) ( $s['error'] ?? '' ),
 			'at'       => (int) ( $s['at'] ?? 0 ),
 			'attempts' => (int) ( $s['attempts'] ?? 0 ),
-		);
+		];
 	}
 
 	/**
@@ -220,23 +228,17 @@ class BotStormRadar_Gate_Install {
 		}
 		$manifest = self::manifest();
 		if ( ( $manifest['gate'] ?? '' ) !== $name ) {
-			$previous = $manifest['previous'] ?? array();
+			$previous = $manifest['previous'] ?? [];
 			if ( ! empty( $manifest['gate'] ) ) {
-				array_unshift(
-					$previous,
-					array(
-						'file' => $manifest['gate'],
-						'left' => $now,
-					)
-				);
+				array_unshift( $previous, [ 'file' => $manifest['gate'], 'left' => $now ] );
 			}
-			$new = array(
+			$new = [
 				'format'   => 1,
 				'gate'     => $name,
 				'version'  => $version,
 				'written'  => $now,
 				'previous' => array_slice( $previous, 0, self::HISTORY_CAP ),
-			);
+			];
 			if ( ! self::write_atomic( $dir . self::MANIFEST_FILE, BotStormRadar_State_Reader::encode( $new ) ) ) {
 				return false;
 			}
@@ -269,36 +271,32 @@ class BotStormRadar_Gate_Install {
 	public static function manifest() {
 		$dir = BotStormRadar_State::dir();
 		if ( '' === $dir ) {
-			return array();
+			return [];
 		}
 		$m = BotStormRadar_State_Reader::read( $dir . self::MANIFEST_FILE );
-		return is_array( $m ) ? $m : array();
+		return is_array( $m ) ? $m : [];
 	}
 
 	/**
-	 * Delete gate copies the manifest no longer needs: keep the current one
-	 * and the KEEP_PREVIOUS most recent previous ones; delete any other once
-	 * the manifest left it more than RETIRE_AFTER ago. A copy with no history
-	 * entry (and the fixed-name gate.php of 0.2 development builds) goes once
-	 * its file is older than a day. Returns the files deleted.
+	 * Delete gate copies the manifest no longer needs: keep the current one and the KEEP_PREVIOUS most recent previous ones; delete any other once the manifest left it more than RETIRE_AFTER ago. A copy with no history entry (and the fixed-name gate.php of 0.2 development builds) goes once its file is older than a day. Returns the files deleted.
 	 *
-	 * @param int|null $now
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return string[]
 	 */
 	public static function retire( $now = null ) {
 		$now = null === $now ? time() : (int) $now;
 		$dir = BotStormRadar_State::dir();
 		if ( '' === $dir ) {
-			return array();
+			return [];
 		}
 		$manifest = self::manifest();
 		$current  = (string) ( $manifest['gate'] ?? '' );
 		if ( '' === $current ) {
-			return array(); // Without a manifest nothing is known to be unused.
+			return []; // Without a manifest nothing is known to be unused.
 		}
-		$keep = array( $current => true );
-		$left = array();
-		foreach ( array_values( (array) ( $manifest['previous'] ?? array() ) ) as $i => $p ) {
+		$keep = [ $current => true ];
+		$left = [];
+		foreach ( array_values( (array) ( $manifest['previous'] ?? [] ) ) as $i => $p ) {
 			$file = (string) ( $p['file'] ?? '' );
 			if ( $i < self::KEEP_PREVIOUS ) {
 				$keep[ $file ] = true;
@@ -307,7 +305,7 @@ class BotStormRadar_Gate_Install {
 				$left[ $file ] = (int) ( $p['left'] ?? $now );
 			}
 		}
-		$deleted = array();
+		$deleted = [];
 		foreach ( (array) scandir( $dir ) as $f ) {
 			if ( ! is_string( $f ) || isset( $keep[ $f ] ) ) {
 				continue;
@@ -366,14 +364,14 @@ class BotStormRadar_Gate_Install {
 		$dir      = BotStormRadar_State::dir();
 		$manifest = self::manifest();
 		$gate     = (string) ( $manifest['gate'] ?? '' );
-		return array(
+		return [
 			'loader'       => '' !== $dir && is_file( $dir . self::LOADER_FILE ),
 			'mu_plugin'    => is_file( trailingslashit( WPMU_PLUGIN_DIR ) . self::MU_FILE ),
 			'disabled'     => '' !== $dir && is_file( $dir . self::DISABLED_FILE ),
 			'gate'         => $gate,
 			'gate_present' => '' !== $gate && is_file( $dir . $gate ),
 			'version'      => (string) ( $manifest['version'] ?? '' ),
-		);
+		];
 	}
 
 	/**
@@ -414,6 +412,8 @@ LOADER;
 	}
 
 	/**
+	 * Return the last error message.
+	 *
 	 * @return string
 	 */
 	public static function last_error() {
@@ -421,15 +421,14 @@ LOADER;
 	}
 
 	/**
-	 * Build the self-contained gate. Returns '' when a source is missing or
-	 * the result does not parse.
+	 * Build the self-contained gate. Returns '' when a source is missing or the result does not parse.
 	 *
 	 * @param string $includes Directory holding the SOURCES files.
-	 * @param string $version
+	 * @param string $version  Plugin version the copy is generated for.
 	 * @return string
 	 */
 	public static function bundle( $includes, $version ) {
-		$parts = array();
+		$parts = [];
 		foreach ( self::SOURCES as $f ) {
 			$src = @file_get_contents( $includes . $f ); // phpcs:ignore WordPress.PHP.NoSilencedErrors,WordPress.WP.AlternativeFunctions
 			if ( ! is_string( $src ) || 0 !== strpos( $src, '<?php' ) ) {
@@ -468,7 +467,7 @@ LOADER;
 	/**
 	 * The mu-plugin that includes the loader at an absolute path.
 	 *
-	 * @param string $loader
+	 * @param string $loader Absolute path of the loader file.
 	 * @return string
 	 */
 	public static function mu_plugin( $loader ) {
@@ -479,8 +478,10 @@ LOADER;
 	}
 
 	/**
-	 * @param string $path
-	 * @param string $contents
+	 * Write a file through a temporary file and a rename, so that no request includes half a file.
+	 *
+	 * @param string $path     Path of the file to write.
+	 * @param string $contents Contents to write.
 	 * @return bool
 	 */
 	private static function write_atomic( $path, $contents ) {

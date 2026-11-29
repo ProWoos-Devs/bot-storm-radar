@@ -16,11 +16,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Names the kind of each request (page, asset, REST, login and so on), once per request.
+ */
 class BotStormRadar_Classifier {
 
-	const ASSET_EXTENSIONS = array( 'css', 'js', 'mjs', 'map', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'ico', 'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp4', 'webm', 'mp3', 'pdf', 'txt', 'xml' );
+	const ASSET_EXTENSIONS = [ 'css', 'js', 'mjs', 'map', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'ico', 'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp4', 'webm', 'mp3', 'pdf', 'txt', 'xml' ];
 
 	/**
+	 * The class and detail resolved for this request.
+	 *
 	 * @var array|null {class, detail}
 	 */
 	private static $result = null;
@@ -33,10 +38,12 @@ class BotStormRadar_Classifier {
 	 * @return array
 	 */
 	public static function known_classes() {
-		return apply_filters( 'botstormradar_known_classes', array( 'html', 'search', 'rest', 'xmlrpc', 'login', 'register', 'comment', 'admin-ajax', 'wc-ajax', 'checkout', 'cart', 'asset', '404', 'special', 'revision', 'probe', 'other' ) );
+		return apply_filters( 'botstormradar_known_classes', [ 'html', 'search', 'rest', 'xmlrpc', 'login', 'register', 'comment', 'admin-ajax', 'wc-ajax', 'checkout', 'cart', 'asset', '404', 'special', 'revision', 'probe', 'other' ] );
 	}
 
 	/**
+	 * Return the class of the current request.
+	 *
 	 * @return string
 	 */
 	public static function get_class() {
@@ -44,6 +51,8 @@ class BotStormRadar_Classifier {
 	}
 
 	/**
+	 * Return the detail of the current request's class.
+	 *
 	 * @return string
 	 */
 	public static function get_detail() {
@@ -51,6 +60,8 @@ class BotStormRadar_Classifier {
 	}
 
 	/**
+	 * Return the class and detail of the current request, working them out on the first call.
+	 *
 	 * @return array {class: string, detail: string}
 	 */
 	public static function get() {
@@ -77,8 +88,8 @@ class BotStormRadar_Classifier {
 	 * @return array
 	 */
 	public static function server_vars() {
-		$out = array();
-		foreach ( array( 'REQUEST_METHOD', 'SCRIPT_FILENAME' ) as $k ) {
+		$out = [];
+		foreach ( [ 'REQUEST_METHOD', 'SCRIPT_FILENAME' ] as $k ) {
 			if ( isset( $_SERVER[ $k ] ) && is_string( $_SERVER[ $k ] ) ) {
 				$out[ $k ] = substr( sanitize_text_field( wp_unslash( $_SERVER[ $k ] ) ), 0, 2048 );
 			}
@@ -90,14 +101,12 @@ class BotStormRadar_Classifier {
 	/**
 	 * Override the resolved class (beacon, late 404 detection).
 	 *
-	 * @param string $class
-	 * @param string $detail
+	 * @param string $request_class Class to record for this request, such as "beacon" or "404".
+	 * @param string $detail        Optional detail for the class, such as "feed".
+	 * @return void
 	 */
-	public static function set( $class, $detail = '' ) {
-		self::$result = array(
-			'class'  => (string) $class,
-			'detail' => (string) $detail,
-		);
+	public static function set( $request_class, $detail = '' ) {
+		self::$result = [ 'class' => (string) $request_class, 'detail' => (string) $detail ];
 	}
 
 	/**
@@ -119,15 +128,15 @@ class BotStormRadar_Classifier {
 		static $paths = null;
 		if ( null === $paths ) {
 			$base  = rtrim( strtolower( (string) wp_parse_url( site_url( '/' ), PHP_URL_PATH ) ), '/' );
-			$urls  = array(
+			$urls  = [
 				'ajax'    => admin_url( 'admin-ajax.php' ),
 				'login'   => wp_login_url(),
 				'xmlrpc'  => site_url( 'xmlrpc.php' ),
 				'comment' => site_url( 'wp-comments-post.php' ),
 				'cron'    => site_url( 'wp-cron.php' ),
 				'admin'   => admin_url( '/' ),
-			);
-			$paths = array();
+			];
+			$paths = [];
 			foreach ( $urls as $name => $url ) {
 				$path = strtolower( (string) wp_parse_url( (string) $url, PHP_URL_PATH ) );
 				if ( '' !== $base && 0 === strpos( $path, $base . '/' ) ) {
@@ -143,11 +152,10 @@ class BotStormRadar_Classifier {
 	}
 
 	/**
-	 * Whether a lower-case request path ends with one of the endpoint paths
-	 * (the site's base path or a language prefix may come before it).
+	 * Whether a lower-case request path ends with one of the endpoint paths (the site's base path or a language prefix may come before it).
 	 *
-	 * @param string $lower
-	 * @param string $name
+	 * @param string $lower Lower-case request path.
+	 * @param string $name  Endpoint name, a key of endpoint_paths().
 	 * @return bool
 	 */
 	private static function is_endpoint( $lower, $name ) {
@@ -221,21 +229,9 @@ class BotStormRadar_Classifier {
 		 * @param array  $query
 		 * @param array  $server
 		 */
-		$result = apply_filters(
-			'botstormradar_request_class',
-			array(
-				'class'  => $class,
-				'detail' => $detail,
-			),
-			$path,
-			$query,
-			$server
-		);
+		$result = apply_filters( 'botstormradar_request_class', [ 'class' => $class, 'detail' => $detail ], $path, $query, $server );
 		if ( ! is_array( $result ) || empty( $result['class'] ) ) {
-			$result = array(
-				'class'  => $class,
-				'detail' => $detail,
-			);
+			$result = [ 'class' => $class, 'detail' => $detail ];
 		}
 		$result['class']  = substr( sanitize_key( (string) $result['class'] ), 0, 20 );
 		$result['detail'] = substr( (string) ( $result['detail'] ?? '' ), 0, 40 );

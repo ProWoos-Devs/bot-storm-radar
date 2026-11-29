@@ -33,6 +33,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Reports addresses that probed the site to AbuseIPDB, by hand or automatically, within a daily cap.
+ */
 class BotStormRadar_AbuseIPDB {
 
 	/**
@@ -85,15 +88,18 @@ class BotStormRadar_AbuseIPDB {
 	const DEFAULT_CAP  = 50;
 	const MAX_CAP      = 1000;
 
+	/**
+	 * Register the hooks that queue and run automatic reports.
+	 */
 	public static function init() {
-		add_action( 'botstormradar_bans_changed', array( __CLASS__, 'schedule' ), 10, 0 );
-		add_action( self::HOOK, array( __CLASS__, 'run' ), 10, 0 );
+		add_action( 'botstormradar_bans_changed', [ __CLASS__, 'schedule' ], 10, 0 );
+		add_action( self::HOOK, [ __CLASS__, 'run' ], 10, 0 );
 	}
 
 	// ── Settings ──────────────────────────────────────────────────────
 
 	/**
-	 * off | manual | automatic; off without a saved key.
+	 * Return the reporting mode: off, manual or automatic; off without a saved key.
 	 *
 	 * @return string
 	 */
@@ -102,10 +108,12 @@ class BotStormRadar_AbuseIPDB {
 			return 'off';
 		}
 		$m = (string) BotStormRadar_Helpers::opt( 'abuseipdb_mode', 'manual' );
-		return in_array( $m, array( 'off', 'manual', 'automatic' ), true ) ? $m : 'manual';
+		return in_array( $m, [ 'off', 'manual', 'automatic' ], true ) ? $m : 'manual';
 	}
 
 	/**
+	 * Return the saved API key, trimmed.
+	 *
 	 * @return string
 	 */
 	private static function key() {
@@ -113,6 +121,8 @@ class BotStormRadar_AbuseIPDB {
 	}
 
 	/**
+	 * Return the daily limit of reports, kept within the allowed range.
+	 *
 	 * @return int
 	 */
 	public static function daily_cap() {
@@ -122,7 +132,7 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * The settings section, on the plugin's settings page.
 	 *
-	 * @param string $page
+	 * @param string $page Slug of the settings page the section is added to.
 	 */
 	public static function register_settings( $page ) {
 		$name = Bot_Storm_Radar::OPTION_KEY;
@@ -143,11 +153,11 @@ class BotStormRadar_AbuseIPDB {
 		}, $page, 'botstormradar_abuseipdb' );
 		add_settings_field( 'abuseipdb_mode', __( 'Reporting', 'bot-storm-radar' ), function () use ( $name ) {
 			$v = (string) BotStormRadar_Helpers::opt( 'abuseipdb_mode', 'manual' );
-			$labels = array(
+			$labels = [
 				'off'       => __( 'Off', 'bot-storm-radar' ),
 				'manual'    => __( 'By hand: a Report button on the Bans tab, with a preview of the report', 'bot-storm-radar' ),
 				'automatic' => __( 'Automatic: also report every new probe ban (enforce mode only)', 'bot-storm-radar' ),
-			);
+			];
 			foreach ( $labels as $k => $label ) {
 				printf( '<label><input type="radio" name="%1$s[abuseipdb_mode]" value="%2$s" %3$s /> %4$s</label><br />', esc_attr( $name ), esc_attr( $k ), checked( $k, $v, false ), esc_html( $label ) );
 			}
@@ -162,14 +172,14 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * The settings of this section, from the submitted form into $out.
 	 *
-	 * @param array $input
-	 * @param array $out
+	 * @param array $input Submitted settings.
+	 * @param array $out   Settings sanitized so far.
 	 * @return array
 	 */
 	public static function sanitize( array $input, array $out ) {
 		if ( isset( $input['abuseipdb_mode'] ) ) {
 			$m                     = sanitize_key( (string) $input['abuseipdb_mode'] );
-			$out['abuseipdb_mode'] = in_array( $m, array( 'off', 'manual', 'automatic' ), true ) ? $m : 'manual';
+			$out['abuseipdb_mode'] = in_array( $m, [ 'off', 'manual', 'automatic' ], true ) ? $m : 'manual';
 		}
 		if ( isset( $input['abuseipdb_daily_cap'] ) ) {
 			$out['abuseipdb_daily_cap'] = (int) BotStormRadar_Helpers::clamp( (int) $input['abuseipdb_daily_cap'], 1, self::MAX_CAP );
@@ -191,46 +201,45 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * A report candidate from a ban row (BotStormRadar_Bans::listing/get).
 	 *
-	 * @param array $row
+	 * @param array $row Ban row, as the bans table holds it, with the evidence decoded.
 	 * @return array ip, reason, evidence, first, last, ban_id
 	 */
 	public static function from_ban( array $row ) {
-		return array(
+		return [
 			'ip'       => (string) $row['ip_text'],
-			'single'   => (int) $row['prefix_len'] === ( false !== strpos( (string) $row['ip_text'], ':' ) ? 128 : 32 ),
+			'single'   => ( false !== strpos( (string) $row['ip_text'], ':' ) ? 128 : 32 ) === (int) $row['prefix_len'],
 			'reason'   => (string) $row['reason'],
-			'evidence' => is_array( $row['evidence'] ) ? $row['evidence'] : array(),
+			'evidence' => is_array( $row['evidence'] ) ? $row['evidence'] : [],
 			'first'    => (int) $row['created_at'],
 			'last'     => max( (int) $row['created_at'], (int) $row['updated_at'] ),
 			'ban_id'   => (int) $row['id'],
-		);
+		];
 	}
 
 	/**
 	 * A report candidate from a would-be ban (BotStormRadar_Bans::would_bans).
 	 *
-	 * @param string $ip
-	 * @param array  $w
+	 * @param string $ip IP address.
+	 * @param array  $w  The would-be ban's entry, as BotStormRadar_Bans::would_bans() lists it.
 	 * @return array
 	 */
 	public static function from_would( $ip, array $w ) {
-		return array(
+		return [
 			'ip'       => (string) $ip,
 			'single'   => true,
 			'reason'   => (string) ( $w['reason'] ?? '' ),
-			'evidence' => is_array( $w['evidence'] ?? null ) ? $w['evidence'] : array(),
+			'evidence' => is_array( $w['evidence'] ?? null ) ? $w['evidence'] : [],
 			'first'    => (int) ( $w['first'] ?? 0 ),
 			'last'     => (int) ( $w['last'] ?? 0 ),
 			'ban_id'   => 0,
-		);
+		];
 	}
 
 	/**
-	 * Why a candidate cannot be reported now, or '' when it can. Does not
-	 * look at the daily cap (see sent_today()).
+	 * Why a candidate cannot be reported now, or '' when it can. Does not look at the daily cap (see sent_today()).
 	 *
-	 * @param array    $c
-	 * @param int|null $now
+	 * @param array    $c   Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return string not-probe | no-paths | protected | reported | sent
 	 */
 	public static function refusal( array $c, $now = null ) {
@@ -250,11 +259,9 @@ class BotStormRadar_AbuseIPDB {
 	}
 
 	/**
-	 * Why a candidate is not reportable at all, or '' when it is: a probe
-	 * trip of one public address that may be banned, with probed paths.
-	 * Shared with the provider report.
+	 * Why a candidate is not reportable at all, or '' when it is: a probe trip of one public address that may be banned, with probed paths. Shared with the provider report.
 	 *
-	 * @param array $c
+	 * @param array $c Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
 	 * @return string not-probe | protected | no-paths
 	 */
 	public static function reportable( array $c ) {
@@ -273,7 +280,7 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * The categories for a candidate.
 	 *
-	 * @param array $c
+	 * @param array $c Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
 	 * @return string
 	 */
 	public static function categories( array $c ) {
@@ -284,12 +291,12 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * The exact comment sent with the report.
 	 *
-	 * @param array $c
+	 * @param array $c Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
 	 * @return string
 	 */
 	public static function comment( array $c ) {
 		$ev    = $c['evidence'];
-		$parts = array( 'Requested paths that vulnerability scanners look for (exposed configuration, version control, backups, other applications\' admin pages, PHP files that do not exist): ' . implode( ', ', self::paths( $ev ) ) . '.' );
+		$parts = [ 'Requested paths that vulnerability scanners look for (exposed configuration, version control, backups, other applications\' admin pages, PHP files that do not exist): ' . implode( ', ', self::paths( $ev ) ) . '.' ];
 		$count = self::probe_count( $ev );
 		$first = (int) $c['first'];
 		$last  = max( $first, (int) $c['last'] );
@@ -310,15 +317,14 @@ class BotStormRadar_AbuseIPDB {
 	}
 
 	/**
-	 * Up to PATHS probed paths, newest last, query strings cut, anything that
-	 * looks like an e-mail address masked.
+	 * Up to PATHS probed paths, newest last, query strings cut, anything that looks like an e-mail address masked.
 	 *
-	 * @param array $ev
+	 * @param array $ev Evidence stored with the ban.
 	 * @return string[]
 	 */
 	public static function paths( array $ev ) {
-		$out = array();
-		foreach ( (array) ( $ev['paths'] ?? array() ) as $p ) {
+		$out = [];
+		foreach ( (array) ( $ev['paths'] ?? [] ) as $p ) {
 			$p = self::clean( preg_split( '/[?#]/', (string) $p, 2 )[0] );
 			if ( '' !== $p && ! in_array( $p, $out, true ) ) {
 				$out[] = $p;
@@ -330,17 +336,17 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * The last two user agents in the evidence, cleaned.
 	 *
-	 * @param array $ev
+	 * @param array $ev Evidence stored with the ban.
 	 * @return string[]
 	 */
 	public static function user_agents( array $ev ) {
-		return array_slice( array_values( array_filter( array_map( array( __CLASS__, 'clean' ), (array) ( $ev['user_agents'] ?? array() ) ) ) ), -2 );
+		return array_slice( array_values( array_filter( array_map( [ __CLASS__, 'clean' ], (array) ( $ev['user_agents'] ?? [] ) ) ) ), -2 );
 	}
 
 	/**
 	 * The search engine the address falsely claimed to be, or ''.
 	 *
-	 * @param array $ev
+	 * @param array $ev Evidence stored with the ban.
 	 * @return string
 	 */
 	public static function fake_claim( array $ev ) {
@@ -353,10 +359,9 @@ class BotStormRadar_AbuseIPDB {
 	}
 
 	/**
-	 * Probes counted in the evidence: the radar's window count, or the
-	 * gate's per-class counts added up.
+	 * Probes counted in the evidence: the radar's window count, or the gate's per-class counts added up.
 	 *
-	 * @param array $ev
+	 * @param array $ev Evidence stored with the ban.
 	 * @return int
 	 */
 	public static function probe_count( array $ev ) {
@@ -375,7 +380,7 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * Printable ASCII only, e-mail addresses masked, 200 characters.
 	 *
-	 * @param string $s
+	 * @param string $s String to clean.
 	 * @return string
 	 */
 	public static function clean( $s ) {
@@ -389,50 +394,50 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * Report one candidate now. Returns ok, plus score or error.
 	 *
-	 * @param array    $c
-	 * @param string   $by  manual | auto
-	 * @param int|null $now
+	 * @param array    $c   Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
+	 * @param string   $by  manual | auto.
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return array ok, score, error
 	 */
 	public static function report( array $c, $by = 'manual', $now = null ) {
 		$now = null === $now ? time() : (int) $now;
 		if ( 'off' === self::mode() ) {
-			return array( 'ok' => false, 'error' => 'off' );
+			return [ 'ok' => false, 'error' => 'off' ];
 		}
 		$why = self::refusal( $c, $now );
 		if ( '' !== $why ) {
-			return array( 'ok' => false, 'error' => $why );
+			return [ 'ok' => false, 'error' => $why ];
 		}
 		if ( self::sent_today( $now ) >= self::daily_cap() ) {
-			return array( 'ok' => false, 'error' => 'cap' );
+			return [ 'ok' => false, 'error' => 'cap' ];
 		}
 		$response = wp_remote_post(
 			self::API_URL,
-			array(
+			[
 				'timeout' => 10,
-				'headers' => array(
+				'headers' => [
 					'Key'        => self::key(),
 					'Accept'     => 'application/json',
 					'User-Agent' => 'BotStormRadar/' . BOTSTORMRADAR_VERSION,
-				),
-				'body'    => array(
+				],
+				'body'    => [
 					'ip'         => $c['ip'],
 					'categories' => self::categories( $c ),
 					'comment'    => self::comment( $c ),
 					'timestamp'  => gmdate( 'c', max( 1, (int) $c['first'] ) ),
-				),
-			)
+				],
+			]
 		);
 		if ( is_wp_error( $response ) ) {
-			$res = array( 'ok' => false, 'error' => $response->get_error_message() );
+			$res = [ 'ok' => false, 'error' => $response->get_error_message() ];
 		} else {
 			$code = (int) wp_remote_retrieve_response_code( $response );
 			$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 			if ( 200 === $code ) {
-				$res = array( 'ok' => true, 'score' => isset( $body['data']['abuseConfidenceScore'] ) ? (int) $body['data']['abuseConfidenceScore'] : null );
+				$res = [ 'ok' => true, 'score' => isset( $body['data']['abuseConfidenceScore'] ) ? (int) $body['data']['abuseConfidenceScore'] : null ];
 			} else {
 				$detail = isset( $body['errors'][0]['detail'] ) ? (string) $body['errors'][0]['detail'] : 'HTTP ' . $code;
-				$res    = array( 'ok' => false, 'error' => 'HTTP ' . $code . ': ' . $detail );
+				$res    = [ 'ok' => false, 'error' => 'HTTP ' . $code . ': ' . $detail ];
 			}
 		}
 		$res['error'] = isset( $res['error'] ) ? substr( sanitize_text_field( $res['error'] ), 0, 200 ) : '';
@@ -443,15 +448,15 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * Keep the outcome: the per-address log, and the ban's exports row.
 	 *
-	 * @param array  $c
-	 * @param array  $res
-	 * @param string $by
-	 * @param int    $now
+	 * @param array  $c   Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
+	 * @param array  $res Result of the report: ok, score and error.
+	 * @param string $by  What started the report: manual or auto.
+	 * @param int    $now Unix timestamp.
 	 */
 	private static function record( array $c, array $res, $by, $now ) {
 		$log = self::log();
 		unset( $log[ $c['ip'] ] );
-		$log = array( $c['ip'] => array( 't' => (int) $now, 'ok' => ! empty( $res['ok'] ), 'score' => $res['score'] ?? null, 'error' => (string) $res['error'], 'by' => 'auto' === $by ? 'auto' : 'manual' ) ) + $log;
+		$log = [ $c['ip'] => [ 't' => (int) $now, 'ok' => ! empty( $res['ok'] ), 'score' => $res['score'] ?? null, 'error' => (string) $res['error'], 'by' => 'auto' === $by ? 'auto' : 'manual' ] ] + $log;
 		$log = array_filter( $log, function ( $e ) use ( $now ) {
 			return (int) $e['t'] > $now - self::LOG_KEEP;
 		} );
@@ -461,7 +466,7 @@ class BotStormRadar_AbuseIPDB {
 		}
 		if ( $c['ban_id'] > 0 ) {
 			global $wpdb;
-			$table = BotStormRadar_Bans::exports_table();
+			$table = esc_sql( BotStormRadar_Bans::exports_table() );
 			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$wpdb->prepare(
 					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
@@ -469,7 +474,7 @@ class BotStormRadar_AbuseIPDB {
 					ON DUPLICATE KEY UPDATE remote_id = VALUES(remote_id), status = VALUES(status), attempts = attempts + 1, last_error = VALUES(last_error), updated_at = VALUES(updated_at)",
 					$c['ban_id'],
 					self::LAYER,
-					null === ( $res['score'] ?? null ) ? '' : 'score ' . (int) $res['score'],
+					isset( $res['score'] ) ? 'score ' . (int) $res['score'] : '',
 					empty( $res['ok'] ) ? 'error' : 'sent',
 					(string) $res['error'],
 					(int) $now
@@ -479,17 +484,19 @@ class BotStormRadar_AbuseIPDB {
 	}
 
 	/**
+	 * Return the stored log of reports sent, by address.
+	 *
 	 * @return array ip => t, ok, score, error, by (newest first)
 	 */
 	public static function log() {
-		$l = get_option( self::LOG_OPTION, array() );
-		return is_array( $l ) ? $l : array();
+		$l = get_option( self::LOG_OPTION, [] );
+		return is_array( $l ) ? $l : [];
 	}
 
 	/**
 	 * Reports accepted since the start of the UTC day.
 	 *
-	 * @param int|null $now
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return int
 	 */
 	public static function sent_today( $now = null ) {
@@ -516,10 +523,9 @@ class BotStormRadar_AbuseIPDB {
 	}
 
 	/**
-	 * Count one accepted report in SENT_OPTION, atomically: concurrent
-	 * reports each add one, and the first report of a UTC day starts at 1.
+	 * Count one accepted report in SENT_OPTION, atomically: concurrent reports each add one, and the first report of a UTC day starts at 1.
 	 *
-	 * @param int $now
+	 * @param int $now Unix timestamp.
 	 */
 	private static function count_sent( $now ) {
 		global $wpdb;
@@ -550,32 +556,30 @@ class BotStormRadar_AbuseIPDB {
 	/**
 	 * The exports row status of a ban on this layer, or ''.
 	 *
-	 * @param int $ban_id
+	 * @param int $ban_id Id of the ban.
 	 * @return string
 	 */
 	public static function export_status( $ban_id ) {
 		global $wpdb;
-		$table = BotStormRadar_Bans::exports_table();
+		$table = esc_sql( BotStormRadar_Bans::exports_table() );
 		return (string) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare( "SELECT status FROM {$table} WHERE ban_id = %d AND layer = %s", (int) $ban_id, self::LAYER ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
 		);
 	}
 
 	/**
-	 * Mark a ban the automatic run will not report (refusal() said why), so
-	 * the oldest-first query moves past it instead of selecting it again.
-	 * A manual report is still possible; refusal() decides that afresh.
+	 * Mark a ban the automatic run will not report (refusal() said why), so the oldest-first query moves past it instead of selecting it again. A manual report is still possible; refusal() decides that afresh.
 	 *
-	 * @param int    $ban_id
-	 * @param string $why
-	 * @param int    $now
+	 * @param int    $ban_id Id of the ban.
+	 * @param string $why    Why the ban is not reported.
+	 * @param int    $now    Unix timestamp.
 	 */
 	private static function skip( $ban_id, $why, $now ) {
 		if ( $ban_id <= 0 ) {
 			return;
 		}
 		global $wpdb;
-		$table = BotStormRadar_Bans::exports_table();
+		$table = esc_sql( BotStormRadar_Bans::exports_table() );
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
@@ -601,14 +605,9 @@ class BotStormRadar_AbuseIPDB {
 	}
 
 	/**
-	 * Report probe bans written in the last AUTO_WINDOW that have no report
-	 * yet, up to AUTO_BATCH and the daily cap. Runs again in a minute while
-	 * more wait, after RETRY_AFTER when a report failed and may be retried,
-	 * or after the next UTC midnight when the cap was reached. A ban that is
-	 * not reportable gets an exports row with status `skipped` and the
-	 * reason, so the next run moves past it. Returns the number reported.
+	 * Report probe bans written in the last AUTO_WINDOW that have no report yet, up to AUTO_BATCH and the daily cap. Runs again in a minute while more wait, after RETRY_AFTER when a report failed and may be retried, or after the next UTC midnight when the cap was reached. A ban that is not reportable gets an exports row with status `skipped` and the reason, so the next run moves past it. Returns the number reported.
 	 *
-	 * @param int|null $now
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return int
 	 */
 	public static function run( $now = null ) {
@@ -617,8 +616,8 @@ class BotStormRadar_AbuseIPDB {
 			return 0;
 		}
 		global $wpdb;
-		$bans    = BotStormRadar_Bans::table();
-		$exports = BotStormRadar_Bans::exports_table();
+		$bans    = esc_sql( BotStormRadar_Bans::table() );
+		$exports = esc_sql( BotStormRadar_Bans::exports_table() );
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names from $wpdb->prefix.
 		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
@@ -635,7 +634,7 @@ class BotStormRadar_AbuseIPDB {
 			ARRAY_A
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = is_array( $rows ) ? $rows : array();
+		$rows = is_array( $rows ) ? $rows : [];
 		$done  = 0;
 		$retry = false;
 		$more  = count( $rows ) > self::AUTO_BATCH;
@@ -668,11 +667,10 @@ class BotStormRadar_AbuseIPDB {
 	// ── Bans tab ─────────────────────────────────────────────────────
 
 	/**
-	 * The report cell of a ban or would-be ban row: what was reported, or a
-	 * preview of the comment with the Report button.
+	 * The report cell of a ban or would-be ban row: what was reported, or a preview of the comment with the Report button.
 	 *
-	 * @param array  $c
-	 * @param string $kind ban | would
+	 * @param array  $c    Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
+	 * @param string $kind ban | would.
 	 */
 	public static function render_cell( array $c, $kind ) {
 		if ( 'off' === self::mode() || 'probe' !== $c['reason'] ) {
@@ -704,17 +702,16 @@ class BotStormRadar_AbuseIPDB {
 				?>
 			</small></p>
 			<pre class="bsr-report-text"><?php echo esc_html( self::comment( $c ) ); ?></pre>
-			<a class="button button-small" data-botstormradar-confirm="<?php esc_attr_e( 'Send this report to AbuseIPDB? Reports are public and cannot be taken back from here.', 'bot-storm-radar' ); ?>" href="<?php echo esc_url( BotStormRadar_Admin::action_url( 'abuseipdb_report', array( 'ip' => $c['ip'], 'kind' => $kind ) ) ); ?>"><?php esc_html_e( 'Send this report', 'bot-storm-radar' ); ?></a>
+			<a class="button button-small" data-botstormradar-confirm="<?php esc_attr_e( 'Send this report to AbuseIPDB? Reports are public and cannot be taken back from here.', 'bot-storm-radar' ); ?>" href="<?php echo esc_url( BotStormRadar_Admin::action_url( 'abuseipdb_report', [ 'ip' => $c['ip'], 'kind' => $kind ] ) ); ?>"><?php esc_html_e( 'Send this report', 'bot-storm-radar' ); ?></a>
 		</details>
 		<?php
 	}
 
 	/**
-	 * The admin action: report the address's current ban or would-be ban.
-	 * Returns the notice key.
+	 * The admin action: report the address's current ban or would-be ban. Returns the notice key.
 	 *
-	 * @param string $ip
-	 * @param string $kind
+	 * @param string $ip   IP address.
+	 * @param string $kind ban for a ban, or would for a ban that observe mode only listed.
 	 * @return string
 	 */
 	public static function handle_action( $ip, $kind ) {
@@ -733,7 +730,7 @@ class BotStormRadar_AbuseIPDB {
 		if ( ! empty( $res['ok'] ) ) {
 			return 'abuseipdb_sent';
 		}
-		$why = array(
+		$why = [
 			'off'       => __( 'reporting is off or no API key is saved', 'bot-storm-radar' ),
 			'not-probe' => __( 'only probe trips are reported', 'bot-storm-radar' ),
 			'protected' => __( 'the address is protected from bans or not public', 'bot-storm-radar' ),
@@ -741,13 +738,15 @@ class BotStormRadar_AbuseIPDB {
 			'sent'      => __( 'this ban was already reported', 'bot-storm-radar' ),
 			'reported'  => __( 'the address was reported in the last 24 hours', 'bot-storm-radar' ),
 			'cap'       => __( 'today\'s report limit is reached', 'bot-storm-radar' ),
-		);
+		];
 		set_transient( 'botstormradar_abuseipdb_error', $why[ $res['error'] ] ?? (string) $res['error'], 300 );
 		return 'abuseipdb_failed';
 	}
 
 	/**
-	 * @param int $ts
+	 * Format a past time as a relative phrase, such as "5 mins ago".
+	 *
+	 * @param int $ts Unix timestamp.
 	 * @return string
 	 */
 	private static function ago( $ts ) {

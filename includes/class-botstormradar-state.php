@@ -28,6 +28,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * The gate's state file and the plugin's data directory.
+ */
 class BotStormRadar_State {
 
 	const DIR_OPTION   = 'botstormradar_data_dir';
@@ -41,7 +44,7 @@ class BotStormRadar_State {
 	 * prepend setting may still point at it, the marker that keeps it from
 	 * running anything, and the two files that keep the directory closed.
 	 */
-	const LEFT_BEHIND = array( 'loader.php', 'disabled', 'index.php', '.htaccess' );
+	const LEFT_BEHIND = [ 'loader.php', 'disabled', 'index.php', '.htaccess' ];
 
 	/**
 	 * Last rebuild error, for the Status tab and tests.
@@ -50,8 +53,11 @@ class BotStormRadar_State {
 	 */
 	private static $error = '';
 
+	/**
+	 * Rebuild the state file whenever its inputs change.
+	 */
 	public static function init() {
-		BotStormRadar_Projection::on_change( array( __CLASS__, 'rebuild' ) );
+		BotStormRadar_Projection::on_change( [ __CLASS__, 'rebuild' ] );
 	}
 
 	// ── Data directory ────────────────────────────────────────────────
@@ -84,7 +90,7 @@ class BotStormRadar_State {
 	/**
 	 * Where the data directory belongs for a suffix, without creating it.
 	 *
-	 * @param string $suffix
+	 * @param string $suffix Random suffix of the directory name.
 	 * @return string
 	 */
 	private static function location( $suffix ) {
@@ -104,9 +110,9 @@ class BotStormRadar_State {
 	}
 
 	/**
-	 * index.php and an Apache deny-all .htaccess, written once.
+	 * Write an index.php and an Apache deny-all .htaccess into the data directory, once.
 	 *
-	 * @param string $dir
+	 * @param string $dir Path of the data directory.
 	 */
 	private static function protect( $dir ) {
 		if ( ! file_exists( $dir . 'index.php' ) ) {
@@ -237,15 +243,7 @@ class BotStormRadar_State {
 			return false;
 		}
 		self::strip( $old );
-		update_option(
-			self::MOVED_OPTION,
-			array(
-				'from' => $old,
-				'at'   => null === $now ? time() : (int) $now,
-				'seen' => 0,
-			),
-			false
-		);
+		update_option( self::MOVED_OPTION, [ 'from' => $old, 'at' => null === $now ? time() : (int) $now, 'seen' => 0 ], false );
 		return true;
 	}
 
@@ -259,11 +257,7 @@ class BotStormRadar_State {
 		if ( ! is_array( $moved ) || empty( $moved['from'] ) || ! is_dir( (string) $moved['from'] ) ) {
 			return null;
 		}
-		return array(
-			'from' => (string) $moved['from'],
-			'at'   => (int) ( $moved['at'] ?? 0 ),
-			'seen' => (int) ( $moved['seen'] ?? 0 ),
-		);
+		return [ 'from' => (string) $moved['from'], 'at' => (int) ( $moved['at'] ?? 0 ), 'seen' => (int) ( $moved['seen'] ?? 0 ) ];
 	}
 
 	/**
@@ -329,7 +323,7 @@ class BotStormRadar_State {
 	/**
 	 * Delete every file of a directory except LEFT_BEHIND.
 	 *
-	 * @param string $dir
+	 * @param string $dir Path of the data directory.
 	 */
 	private static function strip( $dir ) {
 		foreach ( (array) scandir( $dir ) as $f ) {
@@ -350,7 +344,7 @@ class BotStormRadar_State {
 	public static function uninstall() {
 		$suffix = (string) get_option( self::DIR_OPTION, '' );
 		if ( preg_match( '/^[a-f0-9]{16}$/', $suffix ) ) {
-			foreach ( array_filter( array( self::location( $suffix ), self::legacy_dir() ) ) as $left ) {
+			foreach ( array_filter( [ self::location( $suffix ), self::legacy_dir() ] ) as $left ) {
 				if ( is_dir( $left ) ) {
 					file_put_contents( $left . 'disabled', '' ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 					self::strip( $left );

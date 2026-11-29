@@ -27,6 +27,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * The gate inside the plugin, for builds without the early gate: refuses probes and banned addresses once plugins are loaded.
+ */
 class BotStormRadar_Inline_Gate {
 
 	const OPTION       = 'botstormradar_gate_rules';
@@ -36,7 +39,7 @@ class BotStormRadar_Inline_Gate {
 	 * The server variables the decision reads besides the address headers
 	 * (BotStormRadar_IP_Resolver::SERVER_KEYS).
 	 */
-	const SERVER_KEYS = array( 'REQUEST_URI', 'SCRIPT_FILENAME' );
+	const SERVER_KEYS = [ 'REQUEST_URI', 'SCRIPT_FILENAME' ];
 
 	/**
 	 * Whether this build refuses inside the plugin: only when it has no early
@@ -48,11 +51,14 @@ class BotStormRadar_Inline_Gate {
 		return ! defined( 'BOTSTORMRADAR_EARLY_GATE' );
 	}
 
+	/**
+	 * Start the gate's hooks and run it, when it is active.
+	 */
 	public static function init() {
 		if ( ! self::active() ) {
 			return;
 		}
-		BotStormRadar_Projection::on_change( array( __CLASS__, 'store' ) );
+		BotStormRadar_Projection::on_change( [ __CLASS__, 'store' ] );
 		self::run();
 	}
 
@@ -97,23 +103,17 @@ class BotStormRadar_Inline_Gate {
 	}
 
 	/**
-	 * Decide one request and count a refusal. Never refuses itself, so tests
-	 * can feed synthetic requests.
+	 * Decide one request and count a refusal. Never refuses itself, so tests can feed synthetic requests.
 	 *
-	 * @param array    $server
-	 * @param int|null $now
+	 * @param array    $server Server variables ($_SERVER or a synthetic array).
+	 * @param int|null $now    Unix timestamp; the current time when omitted.
 	 * @return array {action: pass|ban|probe, why: string, ip: string|false, trip: string}
 	 */
 	public static function check( array $server, $now = null ) {
 		$now   = null === $now ? time() : (int) $now;
 		$rules = self::rules();
 		if ( null === $rules ) {
-			return array(
-				'action' => 'pass',
-				'why'    => 'no-rules',
-				'ip'     => false,
-				'trip'   => '',
-			); // Fail open.
+			return [ 'action' => 'pass', 'why' => 'no-rules', 'ip' => false, 'trip' => '' ]; // Fail open.
 		}
 		$d         = BotStormRadar_Decision::decide( $server, $rules, $now );
 		$d['trip'] = '';
@@ -146,14 +146,14 @@ class BotStormRadar_Inline_Gate {
 	 * Trip the address on the probe that brings its count within the window
 	 * to the threshold, once per crossing.
 	 *
-	 * @param string $ip
-	 * @param int    $minute
-	 * @param int    $here  The address's probes in this minute, this one included.
-	 * @param string $class Probe class of this request.
-	 * @param int    $now
+	 * @param string $ip          Address that sent the probe.
+	 * @param int    $minute      Current minute number.
+	 * @param int    $here        The address's probes in this minute, this one included.
+	 * @param string $probe_class Probe class of this request.
+	 * @param int    $now         Current Unix timestamp.
 	 * @return string BotStormRadar_Trips::trip() result, or ''.
 	 */
-	private static function probe_trip( $ip, $minute, $here, $class, $now ) {
+	private static function probe_trip( $ip, $minute, $here, $probe_class, $now ) {
 		$s = BotStormRadar_Trips::settings()['probe'];
 		if ( $s['count'] <= 0 ) {
 			return '';
@@ -167,14 +167,14 @@ class BotStormRadar_Inline_Gate {
 			return '';
 		}
 		$ua = BotStormRadar_Helpers::user_agent();
-		$ev = array(
+		$ev = [
 			'by'            => 'plugin',
 			'window_probes' => $n,
-			'last_probe'    => $class,
+			'last_probe'    => $probe_class,
 			'last_path'     => substr( BotStormRadar_Helpers::request_path(), 0, 200 ),
 			'user_agent'    => $ua,
 			'minute'        => gmdate( 'Y-m-d H:i', $minute * 60 ) . ' UTC',
-		);
+		];
 		return BotStormRadar_Trips::trip( $ip, 'probe', $ev, 'gate', BotStormRadar_Good_Bots::claimed( $ua ), $now );
 	}
 

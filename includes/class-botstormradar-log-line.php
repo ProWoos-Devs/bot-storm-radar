@@ -3,7 +3,7 @@
  * One web-server log line: parsing the nginx/Apache "combined" format and
  * classifying the request for a log source profile.
  *
- * combined = $remote_addr - $remote_user [$time_local] "$request" $status
+ * Combined format: $remote_addr - $remote_user [$time_local] "$request" $status
  *            $body_bytes_sent "$http_referer" "$http_user_agent"
  *
  * nginx escapes '"', '\' and bytes below 32 or above 126 as \xXX in the
@@ -25,38 +25,43 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * One web-server log line: parses the combined format and classifies the request for a log source profile.
+ */
 class BotStormRadar_Log_Line {
 
-	const PROFILES = array( 'mediawiki', 'wordpress' );
+	const PROFILES = [ 'mediawiki', 'wordpress' ];
 
 	/**
 	 * Special namespace names, canonical first, then localized ones.
 	 */
-	const MW_SPECIAL = array( 'special', 'especial' );
+	const MW_SPECIAL = [ 'special', 'especial' ];
 
 	/**
 	 * Special pages that are searches or logins, in lowercase, without the
 	 * namespace. Spanish aliases from MediaWiki's MessagesEs.php.
 	 */
-	const MW_SEARCH = array( 'search', 'buscar' );
-	const MW_LOGIN  = array( 'userlogin', 'entrar', 'entrada_del_usuario', 'createaccount', 'crear_una_cuenta', 'crearcuenta', 'userlogout', 'salida_del_usuario', 'salir' );
+	const MW_SEARCH = [ 'search', 'buscar' ];
+	const MW_LOGIN  = [ 'userlogin', 'entrar', 'entrada_del_usuario', 'createaccount', 'crear_una_cuenta', 'crearcuenta', 'userlogout', 'salida_del_usuario', 'salir' ];
 
 	/**
 	 * Query keys that make an index.php request something other than a page
 	 * view: an old revision, a diff, an edit form, a history.
 	 */
-	const MW_REVISION_KEYS = array( 'oldid', 'diff', 'curid', 'undo', 'undoafter', 'direction', 'veaction', 'section', 'preload', 'rcid', 'printable' );
+	const MW_REVISION_KEYS = [ 'oldid', 'diff', 'curid', 'undo', 'undoafter', 'direction', 'veaction', 'section', 'preload', 'rcid', 'printable' ];
 
 	/**
+	 * The last time string parsed, with its timestamp.
+	 *
 	 * @var array Last parsed $time_local string => timestamp (lines come in
 	 *            runs of the same second).
 	 */
-	private static $time_cache = array( '', 0 );
+	private static $time_cache = [ '', 0 ];
 
 	/**
 	 * Parse one combined-format line.
 	 *
-	 * @param string $line
+	 * @param string $line Log line.
 	 * @return array|null ip, ts, minute, method, target, status, ua; null when
 	 *                    the line is not a combined line with a valid address.
 	 */
@@ -82,7 +87,7 @@ class BotStormRadar_Log_Line {
 			$method = $r[1];
 			$target = $r[2];
 		}
-		return array(
+		return [
 			'ip'     => $ip,
 			'ts'     => $ts,
 			'minute' => intdiv( $ts, 60 ),
@@ -90,10 +95,12 @@ class BotStormRadar_Log_Line {
 			'target' => $target,
 			'status' => (int) $m[4],
 			'ua'     => '-' === $m[5] ? '' : $m[5],
-		);
+		];
 	}
 
 	/**
+	 * Convert a log time such as 10/Oct/2026:13:55:36 +0000 to a Unix timestamp, or null when it does not parse.
+	 *
 	 * @param string $time_local e.g. "15/Sep/2026:18:08:57 +0000".
 	 * @return int|null
 	 */
@@ -105,7 +112,7 @@ class BotStormRadar_Log_Line {
 		if ( false === $dt ) {
 			return null;
 		}
-		self::$time_cache = array( $time_local, $dt->getTimestamp() );
+		self::$time_cache = [ $time_local, $dt->getTimestamp() ];
 		return self::$time_cache[1];
 	}
 
@@ -113,7 +120,7 @@ class BotStormRadar_Log_Line {
 	 * Request class for a parsed line under a profile.
 	 *
 	 * @param array  $p       parse() result.
-	 * @param string $profile
+	 * @param string $profile Log profile name (see BotStormRadar_Log_Line).
 	 * @return string
 	 */
 	public static function classify( array $p, $profile ) {
@@ -122,12 +129,12 @@ class BotStormRadar_Log_Line {
 		}
 		$qpos  = strpos( $p['target'], '?' );
 		$path  = false === $qpos ? $p['target'] : substr( $p['target'], 0, $qpos );
-		$query = array();
+		$query = [];
 		if ( false !== $qpos ) {
 			parse_str( substr( $p['target'], $qpos + 1 ), $query );
 		}
 		if ( 'wordpress' === $profile ) {
-			$c = BotStormRadar_Classifier::classify( rawurldecode( $path ), $query, array( 'REQUEST_METHOD' => $p['method'] ) )['class'];
+			$c = BotStormRadar_Classifier::classify( rawurldecode( $path ), $query, [ 'REQUEST_METHOD' => $p['method'] ] )['class'];
 			if ( 'html' === $c && 404 === $p['status'] ) {
 				$c = '404';
 			}
@@ -140,9 +147,11 @@ class BotStormRadar_Log_Line {
 	}
 
 	/**
-	 * @param string $path  Raw path (still percent-encoded).
-	 * @param array  $query Decoded query variables.
-	 * @param int    $status
+	 * Classify a MediaWiki request from its path, query and response status.
+	 *
+	 * @param string $path   Raw path (still percent-encoded).
+	 * @param array  $query  Decoded query variables.
+	 * @param int    $status HTTP response status.
 	 * @return string
 	 */
 	public static function classify_mediawiki( $path, array $query, $status ) {
@@ -188,7 +197,7 @@ class BotStormRadar_Log_Line {
 		$title = str_replace( ' ', '_', $title );
 		$colon = strpos( $title, ':' );
 		if ( false !== $colon && in_array( substr( $title, 0, $colon ), self::MW_SPECIAL, true ) ) {
-			$page  = substr( $title, $colon + 1 );
+			$page = substr( $title, $colon + 1 );
 			$slash = strpos( $page, '/' );
 			$page  = false === $slash ? $page : substr( $page, 0, $slash );
 			if ( in_array( $page, self::MW_SEARCH, true ) ) {

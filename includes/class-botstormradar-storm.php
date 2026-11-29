@@ -34,6 +34,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * The storm state machine: calm, warning, storm and cooling.
+ */
 class BotStormRadar_Storm {
 
 	const STATE_OPTION         = 'botstormradar_state';
@@ -41,15 +44,19 @@ class BotStormRadar_Storm {
 	const MAX_RUNG             = 3;
 
 	/**
+	 * The handlers that are told about state changes.
+	 *
 	 * @var BotStormRadar_Actions[]|null
 	 */
 	private static $actions = null;
 
 	/**
+	 * Return the state of a radar that has seen nothing yet.
+	 *
 	 * @return array
 	 */
 	public static function initial_state() {
-		return array(
+		return [
 			'state'        => 'calm',
 			'since'        => time(),
 			'since_minute' => BotStormRadar_Helpers::minute(),
@@ -63,21 +70,25 @@ class BotStormRadar_Storm {
 			'storms'       => 0,
 			'last_storm'   => null,
 			'current'      => null,
-		);
+		];
 	}
 
 	/**
-	 * @param string $source
+	 * Return a source's stored state, with defaults for what is missing.
+	 *
+	 * @param string $source Source id; the site itself by default.
 	 * @return array
 	 */
 	public static function get_state( $source = BotStormRadar_Sources::SITE ) {
-		$s = get_option( BotStormRadar_Sources::option( self::STATE_OPTION, $source ), array() );
-		return wp_parse_args( is_array( $s ) ? $s : array(), self::initial_state() );
+		$s = get_option( BotStormRadar_Sources::option( self::STATE_OPTION, $source ), [] );
+		return wp_parse_args( is_array( $s ) ? $s : [], self::initial_state() );
 	}
 
 	/**
-	 * @param array  $state
-	 * @param string $source
+	 * Store a source's state.
+	 *
+	 * @param array  $state  Storm state.
+	 * @param string $source Source id; the site itself by default.
 	 */
 	public static function save_state( array $state, $source = BotStormRadar_Sources::SITE ) {
 		// Only the site's state is read on every request (dashboard widget,
@@ -88,26 +99,23 @@ class BotStormRadar_Storm {
 	/**
 	 * Reset to calm (admin action, tests).
 	 *
-	 * @param string $source
+	 * @param string $source Source id; the site itself by default.
 	 */
 	public static function reset( $source = BotStormRadar_Sources::SITE ) {
 		self::save_state( self::initial_state(), $source );
 	}
 
 	/**
+	 * Return the handlers that are told about state changes.
+	 *
 	 * @return BotStormRadar_Actions[]
 	 */
 	public static function actions() {
 		if ( null === self::$actions ) {
-			$list          = apply_filters( 'botstormradar_actions', array( new BotStormRadar_Actions_Log() ) );
-			self::$actions = array_values(
-				array_filter(
-					is_array( $list ) ? $list : array(),
-					function ( $a ) {
-						return $a instanceof BotStormRadar_Actions;
-					}
-				)
-			);
+			$list = apply_filters( 'botstormradar_actions', [ new BotStormRadar_Actions_Log() ] );
+			self::$actions = array_values( array_filter( is_array( $list ) ? $list : [], function ( $a ) {
+				return $a instanceof BotStormRadar_Actions;
+			} ) );
 		}
 		return self::$actions;
 	}
@@ -117,22 +125,22 @@ class BotStormRadar_Storm {
 	 *
 	 * @param array      $row    Scored minute row.
 	 * @param array|null $opts   Options (defaults to stored).
-	 * @param string     $source
+	 * @param string     $source Source id; the site itself by default.
 	 * @return array
 	 */
 	public static function step( array $row, $opts = null, $source = BotStormRadar_Sources::SITE ) {
 		$opts  = null === $opts ? BotStormRadar_Helpers::get_options() : $opts;
 		$state = self::get_state( $source );
-		$made  = array();
+		$made  = [];
 
 		$score  = (int) ( $row['score'] ?? 0 );
 		$ep     = (float) ( $row['ep'] ?? 0 );
 		$minute = (int) ( $row['m'] ?? BotStormRadar_Helpers::minute() - 1 );
 
-		$warn_t    = (int) ( $opts['warning_threshold'] ?? 40 );
-		$storm_t   = (int) ( $opts['storm_threshold'] ?? 60 );
-		$ep_t      = (float) ( $opts['error_pressure_storm'] ?? 0.5 );
-		$warn_min  = max( 1, (int) ( $opts['warning_minutes'] ?? 1 ) );
+		$warn_t   = (int) ( $opts['warning_threshold'] ?? 40 );
+		$storm_t  = (int) ( $opts['storm_threshold'] ?? 60 );
+		$ep_t     = (float) ( $opts['error_pressure_storm'] ?? 0.5 );
+		$warn_min = max( 1, (int) ( $opts['warning_minutes'] ?? 1 ) );
 		$storm_min = max( 1, (int) ( $opts['storm_minutes'] ?? 1 ) );
 		$clear_min = max( 1, (int) ( $opts['warning_clear_minutes'] ?? 5 ) );
 		$hold_min  = max( 1, (int) ( $opts['storm_hold_minutes'] ?? 15 ) );
@@ -149,7 +157,7 @@ class BotStormRadar_Storm {
 		// minute, whatever its score: counting it as below let storm move to
 		// cooling and straight back to storm in the same tick, every
 		// `storm_hold_minutes`, with an alert each time.
-		$state['s_below']     = ( $above_warn || $above_storm ) ? 0 : $state['s_below'] + 1;
+		$state['s_below'] = ( $above_warn || $above_storm ) ? 0 : $state['s_below'] + 1;
 		$state['last_score']  = $score;
 		$state['last_minute'] = $minute;
 
@@ -186,7 +194,7 @@ class BotStormRadar_Storm {
 					if ( $state['s_below'] >= $hold_min ) {
 						$next = 'cooling';
 					} elseif ( $state['rung'] > 0 && $state['rung'] < self::MAX_RUNG && $state['s_storm'] >= 1 && ( $minute - (int) $state['rung_minute'] ) >= self::RUNG_PERSIST_MINUTES ) {
-						++$state['rung'];
+						$state['rung']++;
 						$state['rung_minute'] = $minute;
 						/* translators: 1: number of the rung that is engaged, 2: number of the rung that was requested */
 						$ctx = self::context( 'storm', 'storm', $row, $minute, sprintf( __( 'storm persisted with rung %1$d engaged, rung %2$d requested', 'bot-storm-radar' ), $state['rung'] - 1, $state['rung'] ), $source );
@@ -220,7 +228,7 @@ class BotStormRadar_Storm {
 			} elseif ( $through && 'storm' === $next ) {
 				$ctx['started_from'] = 'calm';
 			}
-			$state  = self::apply( $state, $next, $minute, $row, $ctx );
+			$state = self::apply( $state, $next, $minute, $row, $ctx );
 			$made[] = $ctx;
 		}
 
@@ -229,18 +237,20 @@ class BotStormRadar_Storm {
 	}
 
 	/**
-	 * @param string $from
-	 * @param string $to
-	 * @param array  $row
-	 * @param int    $minute
-	 * @param string $note
-	 * @param string $source
+	 * Build the context that handlers receive on a state change.
+	 *
+	 * @param string $from   State before the change.
+	 * @param string $to     State after the change.
+	 * @param array  $row    Minute row.
+	 * @param int    $minute Minute number (Unix time divided by 60).
+	 * @param string $note   Optional note about the change.
+	 * @param string $source Source id; the site itself by default.
 	 * @return array
 	 */
 	private static function context( $from, $to, array $row, $minute, $note = '', $source = BotStormRadar_Sources::SITE ) {
 		$light = $row;
 		unset( $light['hot'], $light['ua_top'] );
-		return array(
+		return [
 			'source'      => $source,
 			'from'        => $from,
 			'to'          => $to,
@@ -250,21 +260,21 @@ class BotStormRadar_Storm {
 			'explanation' => BotStormRadar_Metrics::explain( $row, BotStormRadar_Baseline::effective( $source ) ) . ( '' !== $note ? ' (' . $note . ')' : '' ),
 			'note'        => $note,
 			'metrics'     => $light,
-		);
+		];
 	}
 
 	/**
 	 * Move to a new state, notify the actions, log.
 	 *
-	 * @param array  $state
-	 * @param string $next
-	 * @param int    $minute
-	 * @param array  $row
-	 * @param array  $ctx
+	 * @param array  $state  Storm state.
+	 * @param string $next   State to move to.
+	 * @param int    $minute Minute number (Unix time divided by 60).
+	 * @param array  $row    Minute row.
+	 * @param array  $ctx    Context of the state change.
 	 * @return array
 	 */
 	private static function apply( array $state, $next, $minute, array $row, array $ctx ) {
-		$prev                  = $state['state'];
+		$prev = $state['state'];
 		$state['state']        = $next;
 		$state['since']        = time();
 		$state['since_minute'] = $minute;
@@ -279,8 +289,8 @@ class BotStormRadar_Storm {
 
 		if ( 'storm' === $next ) {
 			if ( ! is_array( $state['current'] ) ) {
-				++$state['storms'];
-				$state['current'] = array(
+				$state['storms']++;
+				$state['current'] = [
 					'started'        => time(),
 					'started_minute' => $minute,
 					'peak_score'     => (int) ( $row['score'] ?? 0 ),
@@ -289,7 +299,7 @@ class BotStormRadar_Storm {
 					'peak_total'     => (int) ( $row['total'] ?? 0 ),
 					'explanation'    => $ctx['explanation'],
 					'max_rung'       => 1,
-				);
+				];
 			}
 			if ( $state['rung'] < 1 ) {
 				$state['rung']        = 1;
@@ -299,11 +309,13 @@ class BotStormRadar_Storm {
 		if ( is_array( $state['current'] ) ) {
 			$state['current']['max_rung'] = max( (int) $state['current']['max_rung'], (int) $state['rung'] );
 		}
+		$ended = null;
 		if ( 'calm' === $next && is_array( $state['current'] ) ) {
 			$state['current']['ended']        = time();
 			$state['current']['ended_minute'] = $minute;
 			$state['last_storm']              = $state['current'];
 			$state['current']                 = null;
+			$ended                            = $state['last_storm'];
 		}
 
 		foreach ( self::actions() as $a ) {
@@ -333,6 +345,15 @@ class BotStormRadar_Storm {
 			$state['rung'] = 0;
 		}
 		BotStormRadar_Storage::add_transition( $ctx, (string) $ctx['source'] );
+		if ( null !== $ended ) {
+			/**
+			 * Fires when a storm is over: the state is back to calm.
+			 *
+			 * @param array  $ended  started, started_minute, ended, ended_minute, peak_score, peak_minute, peak_ips, peak_total, max_rung, explanation.
+			 * @param string $source Source id.
+			 */
+			do_action( 'botstormradar_storm_ended', $ended, (string) $ctx['source'] );
+		}
 		return $state;
 	}
 }

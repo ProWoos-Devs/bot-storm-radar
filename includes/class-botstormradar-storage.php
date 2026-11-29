@@ -17,17 +17,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Stores the minute rows in hourly chunks, and the log of state changes.
+ */
 class BotStormRadar_Storage {
 
-	const CHUNK_PREFIX    = 'botstormradar_min_';
-	const CHUNK_INDEX     = 'botstormradar_min_chunks';
-	const CHUNK_HOURS     = 25;
-	const TRANSITIONS     = 'botstormradar_transitions';
-	const TRANSITIONS_CAP = 200;
+	const CHUNK_PREFIX      = 'botstormradar_min_';
+	const CHUNK_INDEX       = 'botstormradar_min_chunks';
+	const CHUNK_HOURS       = 25;
+	const TRANSITIONS       = 'botstormradar_transitions';
+	const TRANSITIONS_CAP   = 200;
 
 	/**
-	 * @param int    $minute
-	 * @param string $source
+	 * Return the name of the option that holds the hourly chunk of a minute.
+	 *
+	 * @param int    $minute Minute number (Unix time divided by 60).
+	 * @param string $source Source id; the site itself by default.
 	 * @return string
 	 */
 	private static function chunk_for( $minute, $source = BotStormRadar_Sources::SITE ) {
@@ -35,14 +40,16 @@ class BotStormRadar_Storage {
 	}
 
 	/**
+	 * Store a finished minute's row and drop the oldest chunks.
+	 *
 	 * @param array  $row    Must carry 'm' (minute id).
-	 * @param string $source
+	 * @param string $source Source id; the site itself by default.
 	 */
 	public static function add_minute( array $row, $source = BotStormRadar_Sources::SITE ) {
-		$minute           = (int) $row['m'];
-		$name             = self::chunk_for( $minute, $source );
-		$chunk            = get_option( $name, array() );
-		$chunk            = is_array( $chunk ) ? $chunk : array();
+		$minute = (int) $row['m'];
+		$name   = self::chunk_for( $minute, $source );
+		$chunk  = get_option( $name, [] );
+		$chunk  = is_array( $chunk ) ? $chunk : [];
 		$chunk[ $minute ] = $row;
 		ksort( $chunk );
 		if ( false === get_option( $name, false ) ) {
@@ -52,12 +59,13 @@ class BotStormRadar_Storage {
 		}
 
 		$index_name = BotStormRadar_Sources::option( self::CHUNK_INDEX, $source );
-		$index      = get_option( $index_name, array() );
-		$index      = is_array( $index ) ? $index : array();
+		$index      = get_option( $index_name, [] );
+		$index      = is_array( $index ) ? $index : [];
 		if ( ! in_array( $name, $index, true ) ) {
 			$index[] = $name;
 			sort( $index );
-			while ( count( $index ) > self::CHUNK_HOURS ) {
+			$excess = count( $index ) - self::CHUNK_HOURS;
+			for ( $i = 0; $i < $excess; $i++ ) {
 				$old = array_shift( $index );
 				delete_option( $old );
 			}
@@ -66,26 +74,25 @@ class BotStormRadar_Storage {
 	}
 
 	/**
-	 * Minute rows for the last $n minutes ending at $until (inclusive),
-	 * keyed by minute id, oldest first. Missing minutes are absent.
+	 * Minute rows for the last $n minutes ending at $until (inclusive), keyed by minute id, oldest first. Missing minutes are absent.
 	 *
-	 * @param int      $n
-	 * @param int|null $until
-	 * @param string   $source
+	 * @param int      $n      Number of minutes.
+	 * @param int|null $until  Last minute number to include, or null for the last finished minute.
+	 * @param string   $source Source id; the site itself by default.
 	 * @return array
 	 */
 	public static function minutes_last( $n, $until = null, $source = BotStormRadar_Sources::SITE ) {
 		$until = null === $until ? BotStormRadar_Helpers::minute() - 1 : (int) $until;
 		$from  = $until - (int) $n + 1;
-		$rows  = array();
-		$seen  = array();
+		$rows  = [];
+		$seen  = [];
 		for ( $m = $from; $m <= $until; $m += 60 ) {
-			$name          = self::chunk_for( $m, $source );
+			$name = self::chunk_for( $m, $source );
 			$seen[ $name ] = true;
 		}
 		$seen[ self::chunk_for( $until, $source ) ] = true;
 		foreach ( array_keys( $seen ) as $name ) {
-			$chunk = get_option( $name, array() );
+			$chunk = get_option( $name, [] );
 			if ( ! is_array( $chunk ) ) {
 				continue;
 			}
@@ -102,15 +109,15 @@ class BotStormRadar_Storage {
 	/**
 	 * Every stored minute row for a UTC date (baseline day summaries).
 	 *
-	 * @param string $ymd
-	 * @param string $source
+	 * @param string $ymd    UTC date as YYYYMMDD.
+	 * @param string $source Source id; the site itself by default.
 	 * @return array
 	 */
 	public static function minutes_for_day( $ymd, $source = BotStormRadar_Sources::SITE ) {
-		$rows   = array();
+		$rows   = [];
 		$prefix = BotStormRadar_Sources::option( self::CHUNK_PREFIX, $source );
 		for ( $h = 0; $h < 24; $h++ ) {
-			$chunk = get_option( $prefix . $ymd . sprintf( '%02d', $h ), array() );
+			$chunk = get_option( $prefix . $ymd . sprintf( '%02d', $h ), [] );
 			if ( is_array( $chunk ) ) {
 				foreach ( $chunk as $m => $row ) {
 					$rows[ (int) $m ] = $row;
@@ -122,13 +129,15 @@ class BotStormRadar_Storage {
 	}
 
 	/**
+	 * Add a state change to the log, newest first.
+	 *
 	 * @param array  $t      from, to, at, minute, score, explanation, metrics.
-	 * @param string $source
+	 * @param string $source Source id; the site itself by default.
 	 */
 	public static function add_transition( array $t, $source = BotStormRadar_Sources::SITE ) {
 		$name = BotStormRadar_Sources::option( self::TRANSITIONS, $source );
-		$log  = get_option( $name, array() );
-		$log  = is_array( $log ) ? $log : array();
+		$log  = get_option( $name, [] );
+		$log = is_array( $log ) ? $log : [];
 		array_unshift( $log, $t );
 		if ( count( $log ) > self::TRANSITIONS_CAP ) {
 			$log = array_slice( $log, 0, self::TRANSITIONS_CAP );
@@ -141,23 +150,25 @@ class BotStormRadar_Storage {
 	}
 
 	/**
-	 * @param int    $n
-	 * @param string $source
+	 * Return the latest state changes, newest first.
+	 *
+	 * @param int    $n      Most entries to return.
+	 * @param string $source Source id; the site itself by default.
 	 * @return array Newest first.
 	 */
 	public static function transitions( $n = 50, $source = BotStormRadar_Sources::SITE ) {
-		$log = get_option( BotStormRadar_Sources::option( self::TRANSITIONS, $source ), array() );
-		return is_array( $log ) ? array_slice( $log, 0, $n ) : array();
+		$log = get_option( BotStormRadar_Sources::option( self::TRANSITIONS, $source ), [] );
+		return is_array( $log ) ? array_slice( $log, 0, $n ) : [];
 	}
 
 	/**
 	 * Remove every stored row, transition and chunk of a source (tests, reset).
 	 *
-	 * @param string $source
+	 * @param string $source Source id; the site itself by default.
 	 */
 	public static function clear( $source = BotStormRadar_Sources::SITE ) {
 		$index_name = BotStormRadar_Sources::option( self::CHUNK_INDEX, $source );
-		$index      = get_option( $index_name, array() );
+		$index      = get_option( $index_name, [] );
 		if ( is_array( $index ) ) {
 			foreach ( $index as $name ) {
 				delete_option( $name );

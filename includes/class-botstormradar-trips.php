@@ -34,6 +34,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Per-address trips: one address that probes too often or asks for too many missing pages.
+ */
 class BotStormRadar_Trips {
 
 	// Leave five minutes for a late tick before the 25-minute counters expire.
@@ -54,19 +57,19 @@ class BotStormRadar_Trips {
 	public static function settings() {
 		$o   = BotStormRadar_Helpers::get_options();
 		$ttl = max( 1, (int) ( $o['trip_ban_minutes'] ?? 60 ) ) * MINUTE_IN_SECONDS;
-		return array(
+		return [
 			'mode'       => 'enforce' === ( $o['ban_mode'] ?? 'observe' ) ? 'enforce' : 'observe',
-			'probe'      => array(
+			'probe'      => [
 				'count'  => max( 0, (int) ( $o['trip_probe_count'] ?? 3 ) ),
 				'window' => $o['trip_probe_window_minutes'] * MINUTE_IN_SECONDS,
 				'ttl'    => $ttl,
-			),
-			'404'        => array(
+			],
+			'404'        => [
 				'count' => max( 0, (int) ( $o['trip_404_count'] ?? 20 ) ),
 				'ttl'   => $ttl,
-			),
+			],
 			'ttl_repeat' => max( 1, (int) ( $o['trip_ban_repeat_hours'] ?? 24 ) ) * HOUR_IN_SECONDS,
-		);
+		];
 	}
 
 	/**
@@ -77,24 +80,24 @@ class BotStormRadar_Trips {
 	 */
 	public static function state_config() {
 		$s      = self::settings();
-		$claims = array();
+		$claims = [];
 		foreach ( BotStormRadar_Good_Bots::bots() as $name => $bot ) {
 			$claims[ $name ] = $bot['pattern'];
 		}
-		return array(
-			'probe' => $s['probe']['count'] > 0 ? array_merge( $s['probe'], array( 'claims' => $claims ) ) : array(),
-		);
+		return [
+			'probe' => $s['probe']['count'] > 0 ? array_merge( $s['probe'], [ 'claims' => $claims ] ) : [],
+		];
 	}
 
 	/**
 	 * One trip. Returns what happened: banned | would | pending | guarded | verified-bot.
 	 *
-	 * @param string   $ip
-	 * @param string   $reason   probe | 404
-	 * @param array    $evidence
-	 * @param string   $origin   gate | radar
+	 * @param string   $ip       IP address.
+	 * @param string   $reason   probe | 404.
+	 * @param array    $evidence Evidence recorded for the ban.
+	 * @param string   $origin   gate | radar.
 	 * @param string   $claim    Bot family the user agent claims ('' if none).
-	 * @param int|null $now
+	 * @param int|null $now      Unix timestamp; the current time when omitted.
 	 * @return string
 	 */
 	public static function trip( $ip, $reason, array $evidence, $origin, $claim = '', $now = null ) {
@@ -108,7 +111,7 @@ class BotStormRadar_Trips {
 				return 'verified-bot';
 			}
 			if ( 'pending' === $verdict || 'unchecked' === $verdict ) {
-				self::hold( $ip, $reason, $evidence + array( 'claims' => $claim ), $origin, $claim, $now );
+				self::hold( $ip, $reason, $evidence + [ 'claims' => $claim ], $origin, $claim, $now );
 				return 'pending';
 			}
 			$evidence['claims'] = $claim . ' (fake)';
@@ -132,55 +135,47 @@ class BotStormRadar_Trips {
 	// ── Pending bot claims ────────────────────────────────────────────
 
 	/**
-	 * @param string $ip
-	 * @param string $reason
-	 * @param array  $evidence
-	 * @param string $origin
-	 * @param string $claim
-	 * @param int    $now
+	 * Hold the trip of an unverified search-bot claim until DNS has checked it.
+	 *
+	 * @param string $ip       IP address.
+	 * @param string $reason   Ban reason: probe or 404.
+	 * @param array  $evidence Evidence recorded for the ban.
+	 * @param string $origin   Where the trip was counted: gate or radar.
+	 * @param string $claim    Search bot the address claims to be.
+	 * @param int    $now      Unix timestamp.
 	 */
 	private static function hold( $ip, $reason, array $evidence, $origin, $claim, $now ) {
 		$list        = self::pending();
-		$list[ $ip ] = array(
-			'reason'   => $reason,
-			'evidence' => BotStormRadar_Bans::bound_evidence( $evidence ),
-			'origin'   => $origin,
-			'claim'    => $claim,
-			'at'       => (int) ( $list[ $ip ]['at'] ?? $now ),
-		);
-		uasort(
-			$list,
-			function ( $a, $b ) {
-				return $b['at'] <=> $a['at'];
-			}
-		);
+		$list[ $ip ] = [ 'reason' => $reason, 'evidence' => BotStormRadar_Bans::bound_evidence( $evidence ), 'origin' => $origin, 'claim' => $claim, 'at' => (int) ( $list[ $ip ]['at'] ?? $now ) ];
+		uasort( $list, function ( $a, $b ) {
+			return $b['at'] <=> $a['at'];
+		} );
 		update_option( self::PENDING_OPTION, array_slice( $list, 0, self::PENDING_CAP, true ), false );
 	}
 
 	/**
+	 * Return the trips held until their claims are verified.
+	 *
 	 * @return array ip => reason, evidence, origin, claim, at
 	 */
 	public static function pending() {
-		$p = get_option( self::PENDING_OPTION, array() );
-		return is_array( $p ) ? $p : array();
+		$p = get_option( self::PENDING_OPTION, [] );
+		return is_array( $p ) ? $p : [];
 	}
 
 	/**
-	 * After the tick verified the queued bot claims: a verified address is
-	 * dropped (it is protected), a fake one trips now, one still pending after
-	 * a day is dropped. A claim held while the DNS check was off is queued for
-	 * it once the check is switched on. Returns what was decided per address.
+	 * After the tick verified the queued bot claims: a verified address is dropped (it is protected), a fake one trips now, one still pending after a day is dropped. A claim held while the DNS check was off is queued for it once the check is switched on. Returns what was decided per address.
 	 *
-	 * @param int|null $now
+	 * @param int|null $now Unix timestamp; the current time when omitted.
 	 * @return array ip => result
 	 */
 	public static function process_pending( $now = null ) {
 		$now  = null === $now ? time() : (int) $now;
 		$list = self::pending();
 		if ( empty( $list ) ) {
-			return array();
+			return [];
 		}
-		$done = array();
+		$done = [];
 		foreach ( $list as $ip => $p ) {
 			$cached = BotStormRadar_Counters::get_value( 'g:bot:' . $ip );
 			$v      = is_array( $cached ) ? (string) ( $cached['v'] ?? '' ) : '';
@@ -210,27 +205,20 @@ class BotStormRadar_Trips {
 	// ── Digest ────────────────────────────────────────────────────────
 
 	/**
-	 * Count a ban for the hourly digest; mail once when more than
-	 * DIGEST_COUNT distinct addresses tripped within the last hour.
+	 * Count a ban for the hourly digest; mail once when more than DIGEST_COUNT distinct addresses tripped within the last hour.
 	 *
-	 * @param string $ip
-	 * @param string $reason
-	 * @param int    $now
+	 * @param string $ip     IP address.
+	 * @param string $reason Ban reason: probe or 404.
+	 * @param int    $now    Unix timestamp.
 	 * @return bool Whether a digest was sent.
 	 */
 	public static function note_for_digest( $ip, $reason, $now ) {
-		$d             = get_option( self::DIGEST_OPTION, array() );
-		$d             = is_array( $d ) ? $d : array();
-		$recent        = array_filter(
-			(array) ( $d['recent'] ?? array() ),
-			function ( $r ) use ( $now ) {
-				return (int) $r['t'] > $now - self::DIGEST_WINDOW;
-			}
-		);
-		$recent[ $ip ] = array(
-			't'      => (int) $now,
-			'reason' => (string) $reason,
-		);
+		$d       = get_option( self::DIGEST_OPTION, [] );
+		$d       = is_array( $d ) ? $d : [];
+		$recent  = array_filter( (array) ( $d['recent'] ?? [] ), function ( $r ) use ( $now ) {
+			return (int) $r['t'] > $now - self::DIGEST_WINDOW;
+		} );
+		$recent[ $ip ] = [ 't' => (int) $now, 'reason' => (string) $reason ];
 		$d['recent']   = $recent;
 		$sent          = false;
 		if ( count( $recent ) > self::DIGEST_COUNT && (int) ( $d['mailed'] ?? 0 ) <= $now - self::DIGEST_WINDOW ) {

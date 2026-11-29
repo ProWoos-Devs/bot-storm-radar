@@ -27,6 +27,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Prepares an abuse report to the network that a probing address belongs to.
+ */
 class BotStormRadar_Provider_Report {
 
 	/**
@@ -54,10 +57,9 @@ class BotStormRadar_Provider_Report {
 	// ── Lookup ───────────────────────────────────────────────────────
 
 	/**
-	 * The abuse contacts of the network an address belongs to, from the
-	 * cache or RIPEstat.
+	 * The abuse contacts of the network an address belongs to, from the cache or RIPEstat.
 	 *
-	 * @param string $ip
+	 * @param string $ip    IP address.
 	 * @param bool   $fetch false: the cache only, null when nothing is cached.
 	 * @return array|null ok, contacts (e-mail addresses), rir, error, t
 	 */
@@ -72,21 +74,21 @@ class BotStormRadar_Provider_Report {
 		}
 		$response = wp_remote_get(
 			add_query_arg(
-				array(
+				[
 					'resource'  => rawurlencode( (string) $ip ),
 					'sourceapp' => 'bot-storm-radar',
-				),
+				],
 				self::API_URL
 			),
-			array(
+			[
 				'timeout' => 10,
-				'headers' => array(
+				'headers' => [
 					'Accept'     => 'application/json',
 					'User-Agent' => 'BotStormRadar/' . BOTSTORMRADAR_VERSION,
-				),
-			)
+				],
+			]
 		);
-		$res      = self::parse( $response );
+		$res = self::parse( $response );
 		$res['t'] = time();
 		set_transient( $key, $res, $res['ok'] ? self::CACHE_TTL : self::FAIL_TTL );
 		return $res;
@@ -95,46 +97,38 @@ class BotStormRadar_Provider_Report {
 	/**
 	 * The lookup result from a RIPEstat response.
 	 *
-	 * @param array|WP_Error $response
+	 * @param array|WP_Error $response HTTP response, as wp_remote_get() returns it.
 	 * @return array ok, contacts, rir, error
 	 */
 	public static function parse( $response ) {
 		if ( is_wp_error( $response ) ) {
-			return array(
-				'ok'       => false,
-				'contacts' => array(),
-				'rir'      => '',
-				'error'    => substr( sanitize_text_field( $response->get_error_message() ), 0, 200 ),
-			);
+			return [ 'ok' => false, 'contacts' => [], 'rir' => '', 'error' => substr( sanitize_text_field( $response->get_error_message() ), 0, 200 ) ];
 		}
 		$code = (int) wp_remote_retrieve_response_code( $response );
 		$body = json_decode( (string) wp_remote_retrieve_body( $response ), true );
 		if ( 200 !== $code || ! is_array( $body ) || 'ok' !== ( $body['status'] ?? '' ) || ! isset( $body['data'] ) || ! is_array( $body['data'] ) ) {
-			return array(
-				'ok'       => false,
-				'contacts' => array(),
-				'rir'      => '',
-				'error'    => 'HTTP ' . $code,
-			);
+			return [ 'ok' => false, 'contacts' => [], 'rir' => '', 'error' => 'HTTP ' . $code ];
 		}
-		$contacts = array();
-		foreach ( (array) ( $body['data']['abuse_contacts'] ?? array() ) as $email ) {
+		$contacts = [];
+		foreach ( (array) ( $body['data']['abuse_contacts'] ?? [] ) as $email ) {
 			$email = sanitize_email( (string) $email );
 			if ( '' !== $email && is_email( $email ) && ! in_array( $email, $contacts, true ) ) {
 				$contacts[] = $email;
 			}
 		}
-		return array(
+		return [
 			'ok'       => true,
 			'contacts' => array_slice( $contacts, 0, self::CONTACTS ),
 			'rir'      => strtoupper( sanitize_key( (string) ( $body['data']['authoritative_rir'] ?? '' ) ) ),
 			'error'    => '',
-		);
+		];
 	}
 
 	// ── The report ───────────────────────────────────────────────────
 
 	/**
+	 * Build the subject line of an abuse report.
+	 *
 	 * @param array $c A candidate (BotStormRadar_AbuseIPDB::from_ban/from_would).
 	 * @return string
 	 */
@@ -145,14 +139,14 @@ class BotStormRadar_Provider_Report {
 	/**
 	 * The plain-text body, in English, the language abuse desks read.
 	 *
-	 * @param array  $c
+	 * @param array  $c      Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
 	 * @param string $sender Signature line.
 	 * @return string
 	 */
 	public static function body( array $c, $sender = '' ) {
 		$ev    = $c['evidence'];
 		$host  = (string) wp_parse_url( home_url(), PHP_URL_HOST );
-		$lines = array( 'Hello,', '' );
+		$lines = [ 'Hello,', '' ];
 
 		$lines[] = 'The address ' . $c['ip'] . ' probed a website I operate' . ( '' !== $host ? ' (' . $host . ')' : '' ) . ' for files that vulnerability scanners look for, ' . self::when( (int) $c['first'], (int) $c['last'] ) . '.';
 		$lines[] = '';
@@ -183,11 +177,10 @@ class BotStormRadar_Provider_Report {
 	}
 
 	/**
-	 * "on 2026-10-10 at 06:56 UTC", "on 2026-10-10 between 06:56 and 06:57
-	 * UTC", or "between 2026-10-09 23:58 and 2026-10-10 00:02 UTC".
+	 * "on 2026-10-10 at 06:56 UTC", "on 2026-10-10 between 06:56 and 06:57 UTC", or "between 2026-10-09 23:58 and 2026-10-10 00:02 UTC".
 	 *
-	 * @param int $first
-	 * @param int $last
+	 * @param int $first Unix time of the first probe.
+	 * @param int $last  Unix time of the last probe.
 	 * @return string
 	 */
 	public static function when( $first, $last ) {
@@ -209,8 +202,8 @@ class BotStormRadar_Provider_Report {
 	/**
 	 * The candidate for an address's current ban or would-be ban, or null.
 	 *
-	 * @param string $ip
-	 * @param string $kind ban | would
+	 * @param string $ip   IP address.
+	 * @param string $kind ban | would.
 	 * @return array|null
 	 */
 	public static function candidate( $ip, $kind ) {
@@ -225,8 +218,8 @@ class BotStormRadar_Provider_Report {
 	/**
 	 * The "Provider report" link of a ban or would-be ban row.
 	 *
-	 * @param array  $c
-	 * @param string $kind ban | would
+	 * @param array  $c    Report candidate, as BotStormRadar_AbuseIPDB::from_ban() builds it.
+	 * @param string $kind ban | would.
 	 */
 	public static function render_link( array $c, $kind ) {
 		if ( '' !== BotStormRadar_AbuseIPDB::reportable( $c ) ) {
@@ -234,26 +227,17 @@ class BotStormRadar_Provider_Report {
 		}
 		printf(
 			'<br /><a class="button button-small bsr-provider-link" href="%1$s" title="%2$s">%3$s</a>',
-			esc_url(
-				BotStormRadar_Admin::action_url(
-					'provider_report',
-					array(
-						'ip'   => $c['ip'],
-						'kind' => $kind,
-					)
-				)
-			),
+			esc_url( BotStormRadar_Admin::action_url( 'provider_report', [ 'ip' => $c['ip'], 'kind' => $kind ] ) ),
 			esc_attr__( 'Looks up the network\'s abuse contact at RIPEstat and prepares a report you send from your own mailbox.', 'bot-storm-radar' ),
 			esc_html__( 'Provider report', 'bot-storm-radar' )
 		);
 	}
 
 	/**
-	 * The admin action: look the contact up, then show the panel. Returns
-	 * the notice key, or '' when the panel opens.
+	 * The admin action: look the contact up, then show the panel. Returns the notice key, or '' when the panel opens.
 	 *
-	 * @param string $ip
-	 * @param string $kind
+	 * @param string $ip   IP address.
+	 * @param string $kind ban for a ban, or would for a ban that observe mode only listed.
 	 * @return string
 	 */
 	public static function handle_action( $ip, $kind ) {
@@ -288,7 +272,7 @@ class BotStormRadar_Provider_Report {
 		$user    = wp_get_current_user();
 		$subject = self::subject( $c );
 		$body    = self::body( $c, $user ? $user->display_name : '' );
-		$close   = remove_query_arg( array( self::ARG, 'kind' ) );
+		$close   = remove_query_arg( [ self::ARG, 'kind' ] );
 		?>
 		<div class="bsr-provider-panel">
 			<h2>
@@ -324,7 +308,7 @@ class BotStormRadar_Provider_Report {
 			<p><label><?php esc_html_e( 'Message', 'bot-storm-radar' ); ?><br /><textarea class="large-text code" rows="16" readonly><?php echo esc_textarea( $body ); ?></textarea></label></p>
 			<p>
 				<?php if ( $res['ok'] && ! empty( $res['contacts'] ) ) : ?>
-					<a class="button button-primary" href="<?php echo esc_url( 'mailto:' . implode( ',', $res['contacts'] ) . '?subject=' . rawurlencode( $subject ) . '&body=' . rawurlencode( str_replace( "\n", "\r\n", $body ) ), array( 'mailto' ) ); ?>"><?php esc_html_e( 'Open in your mail app', 'bot-storm-radar' ); ?></a>
+					<a class="button button-primary" href="<?php echo esc_url( 'mailto:' . implode( ',', $res['contacts'] ) . '?subject=' . rawurlencode( $subject ) . '&body=' . rawurlencode( str_replace( "\n", "\r\n", $body ) ), [ 'mailto' ] ); ?>"><?php esc_html_e( 'Open in your mail app', 'bot-storm-radar' ); ?></a>
 				<?php endif; ?>
 				<a class="button" href="<?php echo esc_url( $close ); ?>"><?php esc_html_e( 'Close', 'bot-storm-radar' ); ?></a>
 			</p>

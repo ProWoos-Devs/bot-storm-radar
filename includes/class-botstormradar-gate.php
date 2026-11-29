@@ -39,6 +39,9 @@
 // Loadable inside WordPress (tests) or by the gate, which defines BOTSTORMRADAR_GATE first.
 defined( 'BOTSTORMRADAR_GATE' ) || defined( 'ABSPATH' ) || exit;
 
+/**
+ * The gate: runs before themes and plugins, never loads WordPress and answers 403 to probes and banned addresses.
+ */
 class BotStormRadar_Gate {
 
 	/**
@@ -49,14 +52,14 @@ class BotStormRadar_Gate {
 	/**
 	 * The gate for this request. Runs once, whichever loader called it.
 	 *
-	 * @param string $state_path
+	 * @param string $state_path Path of the state file.
 	 */
 	public static function run( $state_path ) {
 		if ( defined( 'BOTSTORMRADAR_GATE_RAN' ) || 'cli' === PHP_SAPI ) {
 			return;
 		}
 		define( 'BOTSTORMRADAR_GATE_RAN', true );
-		register_shutdown_function( array( __CLASS__, 'observe' ) );
+		register_shutdown_function( [ __CLASS__, 'observe' ] );
 		// The plugin's loopback check asks how the gate was loaded.
 		if ( isset( $_SERVER['HTTP_X_BSR_GATE_CHECK'] ) && ! headers_sent() ) {
 			header( 'X-BSR-Gate: ' . ( defined( 'BOTSTORMRADAR_GATE_EARLY' ) || defined( 'BSR_GATE_EARLY' ) ? 'early' : 'mu' ) ); // BSR_GATE_EARLY: a loader written before 0.3.
@@ -68,14 +71,9 @@ class BotStormRadar_Gate {
 		}
 		$dir = dirname( $state_path ) . '/';
 		$now = time();
-		$d   = BotStormRadar_Decision::decide(
-			$_SERVER,
-			$state,
-			$now,
-			function ( $ip ) use ( $dir ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- the resolver validates every address; the path is only matched.
-				return BotStormRadar_Channel::ban_get( $dir, $ip );
-			}
-		);
+		$d   = BotStormRadar_Decision::decide( $_SERVER, $state, $now, function ( $ip ) use ( $dir ) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- the resolver validates every address; the path is only matched.
+			return BotStormRadar_Channel::ban_get( $dir, $ip );
+		} );
 		if ( 'ban' === $d['action'] || 'probe' === $d['action'] ) {
 			// The radar learns about it through the channel (drained by the tick).
 			BotStormRadar_Channel::write( $dir, $d['action'], 'probe' === $d['action'] ? $d['why'] : '', (string) $d['ip'] );
@@ -89,20 +87,13 @@ class BotStormRadar_Gate {
 	}
 
 	/**
-	 * Gate-side probe trip (APCu only; without APCu the radar trips from the
-	 * channel counts). On the probe that reaches the threshold: in enforce
-	 * mode a provisional ban, stamped with the generation, plus a `trip`
-	 * event the drain turns into a ban row; in observe mode only a `wouldban`
-	 * event. Protected addresses never trip. A user agent that claims a
-	 * verified-bot family gets no provisional ban: the gate cannot verify it,
-	 * so it sends a `claimtrip` event and the radar decides after verifying.
-	 * Returns trip | wouldban | claimtrip | ''.
+	 * Gate-side probe trip (APCu only; without APCu the radar trips from the channel counts). On the probe that reaches the threshold: in enforce mode a provisional ban, stamped with the generation, plus a `trip` event the drain turns into a ban row; in observe mode only a `wouldban` event. Protected addresses never trip. A user agent that claims a verified-bot family gets no provisional ban: the gate cannot verify it, so it sends a `claimtrip` event and the radar decides after verifying. Returns trip | wouldban | claimtrip | ''.
 	 *
-	 * @param string $dir
-	 * @param string $ip
-	 * @param array  $state
-	 * @param int    $now
-	 * @param string $ua
+	 * @param string $dir   Path of the data directory.
+	 * @param string $ip    IP address.
+	 * @param array  $state Gate state, as the state file holds it.
+	 * @param int    $now   Unix timestamp.
+	 * @param string $ua    User agent.
 	 * @return string
 	 */
 	public static function probe_trip( $dir, $ip, array $state, $now, $ua = '' ) {
@@ -116,7 +107,7 @@ class BotStormRadar_Gate {
 		}
 		$ttl = max( 60, (int) ( $cfg['ttl'] ?? 3600 ) );
 		$gen = (int) ( $state['generation'] ?? 0 );
-		foreach ( (array) ( $cfg['claims'] ?? array() ) as $name => $pattern ) {
+		foreach ( (array) ( $cfg['claims'] ?? [] ) as $name => $pattern ) {
 			if ( '' !== $ua && is_string( $pattern ) && 1 === @preg_match( $pattern, $ua ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
 				BotStormRadar_Channel::write( $dir, 'claimtrip', 'probe-' . $gen . '-' . $ttl . '-' . $name, $ip, $now );
 				return 'claimtrip';
@@ -132,12 +123,9 @@ class BotStormRadar_Gate {
 	}
 
 	/**
-	 * The decoded state with its ban index. With APCu the decoded array is
-	 * cached under the file's inode, modification time and size: a rebuild
-	 * renames a new file into place, so its inode changes even within one
-	 * second.
+	 * The decoded state with its ban index. With APCu the decoded array is cached under the file's inode, modification time and size: a rebuild renames a new file into place, so its inode changes even within one second.
 	 *
-	 * @param string $path
+	 * @param string $path Path of the state file.
 	 * @return array|null
 	 */
 	public static function state( $path ) {

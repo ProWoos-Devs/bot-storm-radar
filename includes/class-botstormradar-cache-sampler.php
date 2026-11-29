@@ -26,6 +26,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+/**
+ * Requests a small sample of the site's own pages and hands the answers to the cache check.
+ */
 class BotStormRadar_Cache_Sampler {
 
 	const OPTION    = 'botstormradar_cache_check';
@@ -65,18 +68,25 @@ class BotStormRadar_Cache_Sampler {
 
 	// github-build-only:start
 	/**
+	 * Replacement for the system DNS lookup, used by tests.
+	 *
 	 * @var callable|null Tests: callable( string $host ): array system (string), dns (string[]).
 	 */
 	public static $lookup = null;
 
 	/**
+	 * Public addresses to connect to, by host name.
+	 *
 	 * @var array host => public address to connect to, '' for the normal route.
 	 */
 	private static $routes = [];
 	// github-build-only:end
 
+	/**
+	 * Register the daily sampling hook.
+	 */
 	public static function init() {
-		add_action( BotStormRadar_Client_IP::CRON_HOOK, array( __CLASS__, 'daily' ), 60, 0 );
+		add_action( BotStormRadar_Client_IP::CRON_HOOK, [ __CLASS__, 'daily' ], 60, 0 );
 	}
 
 	/**
@@ -109,6 +119,8 @@ class BotStormRadar_Cache_Sampler {
 	}
 
 	/**
+	 * Return the last sampling result, or null when there is none.
+	 *
 	 * @return array|null The stored result: BotStormRadar_Cache_Check::analyze_site() plus time and trigger.
 	 */
 	public static function last() {
@@ -127,7 +139,9 @@ class BotStormRadar_Cache_Sampler {
 	}
 
 	/**
-	 * @param bool $dismissed
+	 * Remember that the cache card was dismissed, or bring it back.
+	 *
+	 * @param bool $dismissed True to dismiss the card, false to bring it back.
 	 */
 	public static function set_dismissed( $dismissed ) {
 		if ( $dismissed ) {
@@ -171,10 +185,10 @@ class BotStormRadar_Cache_Sampler {
 		 *
 		 * @param array $readers header name => callable( string $value ): string, one of the BotStormRadar_Cache_Check states.
 		 */
-		$custom  = (array) apply_filters( 'botstormradar_cache_check_readers', array() );
-		$samples = array();
-		$seen    = array();
-		$cookies = array();
+		$custom  = (array) apply_filters( 'botstormradar_cache_check_readers', [] );
+		$samples = [];
+		$seen    = [];
+		$cookies = [];
 
 		foreach ( self::pick_pages() as $kind => $url ) {
 			if ( microtime( true ) >= $deadline ) {
@@ -198,7 +212,7 @@ class BotStormRadar_Cache_Sampler {
 	 * @return array
 	 */
 	public static function pick_pages() {
-		$pages = array( 'home' => home_url( '/' ) );
+		$pages = [ 'home' => home_url( '/' ) ];
 
 		if ( function_exists( 'wc_get_page_permalink' ) && function_exists( 'wc_get_page_id' ) && wc_get_page_id( 'shop' ) > 0 ) {
 			$pages['shop'] = wc_get_page_permalink( 'shop' );
@@ -217,7 +231,7 @@ class BotStormRadar_Cache_Sampler {
 		 */
 		$pages = (array) apply_filters( 'botstormradar_cache_check_pages', $pages );
 
-		$out = array();
+		$out = [];
 		foreach ( $pages as $kind => $url ) {
 			if ( is_string( $url ) && '' !== $url && self::same_site( $url ) ) {
 				$out[ (string) $kind ] = $url;
@@ -227,35 +241,39 @@ class BotStormRadar_Cache_Sampler {
 	}
 
 	/**
-	 * @param string $post_type
+	 * Return the permalink of the newest published post of a type.
+	 *
+	 * @param string $post_type Post type.
 	 * @return string
 	 */
 	private static function latest_permalink( $post_type ) {
 		$ids = get_posts(
-			array(
+			[
 				'post_type'    => $post_type,
 				'post_status'  => 'publish',
 				'has_password' => false,
 				'numberposts'  => 1,
 				'fields'       => 'ids',
-			)
+			]
 		);
 		return $ids ? (string) get_permalink( (int) $ids[0] ) : '';
 	}
 
 	/**
-	 * @param string $taxonomy
+	 * Return the link of the term with the most posts in a taxonomy.
+	 *
+	 * @param string $taxonomy Taxonomy name.
 	 * @return string
 	 */
 	private static function busiest_term_link( $taxonomy ) {
 		$terms = get_terms(
-			array(
+			[
 				'taxonomy'   => $taxonomy,
 				'hide_empty' => true,
 				'number'     => 1,
 				'orderby'    => 'count',
 				'order'      => 'DESC',
-			)
+			]
 		);
 		if ( is_wp_error( $terms ) || ! $terms ) {
 			return '';
@@ -267,12 +285,12 @@ class BotStormRadar_Cache_Sampler {
 	/**
 	 * Request one page until the answer is clear.
 	 *
-	 * @param string $kind
-	 * @param string $url
-	 * @param array  $custom
-	 * @param float  $deadline
-	 * @param array  $seen    Final URLs already sampled. A shop page can be the home page.
-	 * @param array  $cookies The cookies handed out so far, see collect_cookies().
+	 * @param string $kind     Kind of page: home, shop, product, category or post.
+	 * @param string $url      URL of a page of the site.
+	 * @param array  $custom   Extra headers, as read_response() takes them.
+	 * @param float  $deadline Sampling deadline, as a microtime() value.
+	 * @param array  $seen     Final URLs already sampled. A shop page can be the home page.
+	 * @param array  $cookies  The cookies handed out so far, see collect_cookies().
 	 * @return array|null A sample for analyze_page(), or null when this URL was already sampled.
 	 */
 	private static function sample_page( $kind, $url, array $custom, $deadline, array &$seen, array &$cookies ) {
@@ -283,19 +301,19 @@ class BotStormRadar_Cache_Sampler {
 		}
 		$seen[ $final ] = true;
 
-		$sample   = array(
+		$sample   = [
 			'kind'      => $kind,
 			'url'       => $final,
 			'has_nonce' => false,
-			'requests'  => array(),
-		);
+			'requests'  => [],
+		];
 		$response = $followed['response'];
 
 		for ( $i = 1; $i <= self::MAX_REQUESTS; $i++ ) {
 			if ( self::out_of_time( $response ) ) {
 				// One response that is no hit proves nothing about the cache.
 				if ( 2 === $i ) {
-					$sample['requests'] = array();
+					$sample['requests'] = [];
 				}
 				return $sample;
 			}
@@ -317,25 +335,21 @@ class BotStormRadar_Cache_Sampler {
 			if ( ! self::wait_for_retry( $deadline ) ) {
 				// One response that is no hit proves nothing about the cache.
 				if ( 1 === $i ) {
-					$sample['requests'] = array();
+					$sample['requests'] = [];
 				}
 				return $sample;
 			}
-			$response = self::get( $final, array(), $deadline );
+			$response = self::get( $final, [], $deadline );
 		}
 		return $sample;
 	}
 
 	/**
-	 * Send the cookies back to a page that was cached without them. The first
-	 * answer can miss on a cache that keeps a copy per cookie, so the second
-	 * one counts: a miss then means the cookie really leaves the cache. Only
-	 * the cookies a browser would send to that page go back, so a cookie
-	 * scoped to /shop/ is never blamed for the home page.
+	 * Send the cookies back to a page that was cached without them. The first answer can miss on a cache that keeps a copy per cookie, so the second one counts: a miss then means the cookie really leaves the cache. Only the cookies a browser would send to that page go back, so a cookie scoped to /shop/ is never blamed for the home page.
 	 *
 	 * @param array $pages    analyze_site() pages.
 	 * @param array $cookies  See collect_cookies().
-	 * @param float $deadline
+	 * @param float $deadline Sampling deadline, as a microtime() value.
 	 * @return array|null See analyze_site().
 	 */
 	private static function replay( array $pages, array $cookies, $deadline ) {
@@ -366,11 +380,11 @@ class BotStormRadar_Cache_Sampler {
 				}
 				$request = self::to_request( $response );
 			}
-			return array(
+			return [
 				'kind'     => $page['kind'],
 				'cookies'  => array_keys( $send ),
 				'response' => $request,
-			);
+			];
 		}
 		return null;
 	}
@@ -378,7 +392,7 @@ class BotStormRadar_Cache_Sampler {
 	/**
 	 * Wait only when the budget covers both the gap and another request.
 	 *
-	 * @param float $deadline
+	 * @param float $deadline Sampling deadline, as a microtime() value.
 	 * @return bool
 	 */
 	private static function wait_for_retry( $deadline ) {
@@ -390,16 +404,14 @@ class BotStormRadar_Cache_Sampler {
 	}
 
 	/**
-	 * Request a URL, following redirects by hand: a home page can redirect to
-	 * a language path, and a redirect off the site or to a login page has to
-	 * stay what it is, an answer that says nothing about caching.
+	 * Request a URL, following redirects by hand: a home page can redirect to a language path, and a redirect off the site or to a login page has to stay what it is, an answer that says nothing about caching.
 	 *
-	 * @param string $url
-	 * @param float  $deadline
+	 * @param string $url      URL of a page of the site.
+	 * @param float  $deadline Sampling deadline, as a microtime() value.
 	 * @return array url, response
 	 */
 	private static function follow( $url, $deadline ) {
-		$response = self::get( $url, array(), $deadline );
+		$response = self::get( $url, [], $deadline );
 		for ( $hop = 0; $hop < self::MAX_REDIRECTS; $hop++ ) {
 			$code = (int) wp_remote_retrieve_response_code( $response );
 			if ( is_wp_error( $response ) || $code < 300 || $code >= 400 ) {
@@ -415,12 +427,12 @@ class BotStormRadar_Cache_Sampler {
 				break;
 			}
 			$url      = $next;
-			$response = self::get( $url, array(), $deadline );
+			$response = self::get( $url, [], $deadline );
 		}
-		return array(
+		return [
 			'url'      => $url,
 			'response' => $response,
-		);
+		];
 	}
 
 	/**
@@ -428,11 +440,10 @@ class BotStormRadar_Cache_Sampler {
 	 * answer counts as what visitors get, and the request can go through a
 	 * public CDN. Core's `https_ssl_verify` filter still applies (#120).
 	 *
-	 * @param string $url
+	 * @param string $url      URL of a page of the site.
 	 * @param array  $cookies  name => value.
-	 * @param float  $deadline The run's deadline. With less than MIN_LEFT left
-	 *                         no request is made; otherwise the timeout is
-	 *                         TIMEOUT or the time left, whichever is shorter.
+	 * @param float  $deadline The run's deadline. With less than MIN_LEFT left no request is made;
+	 *                         otherwise the timeout is TIMEOUT or the time left, whichever is shorter.
 	 * @return array|WP_Error
 	 */
 	private static function get( $url, array $cookies, $deadline ) {
@@ -478,8 +489,7 @@ class BotStormRadar_Cache_Sampler {
 	}
 
 	/**
-	 * The address to connect to when the system's answer for a host is not
-	 * among its public DNS records, as with a hosts-file entry.
+	 * The address to connect to when the system's answer for a host is not among its public DNS records, as with a hosts-file entry.
 	 *
 	 * Many servers map their own domain to themselves in /etc/hosts, so a
 	 * request from the server never meets the CDN in front of it. When the
@@ -488,7 +498,7 @@ class BotStormRadar_Cache_Sampler {
 	 * certificate is always checked, whatever core's loopback filter says, so
 	 * the answer cannot come from a server that only claims to be the site.
 	 *
-	 * @param string $host
+	 * @param string $host Host name.
 	 * @return string '' for the normal route.
 	 */
 	public static function public_address( $host ) {
@@ -498,11 +508,11 @@ class BotStormRadar_Cache_Sampler {
 		if ( self::$lookup ) {
 			$found = call_user_func( self::$lookup, $host );
 		} else {
-			$records = function_exists( 'dns_get_record' ) ? @dns_get_record( $host, DNS_A ) : array(); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- a failed lookup only means the normal route.
-			$found   = array(
+			$records = function_exists( 'dns_get_record' ) ? @dns_get_record( $host, DNS_A ) : []; // phpcs:ignore WordPress.PHP.NoSilencedErrors -- a failed lookup only means the normal route.
+			$found   = [
 				'system' => gethostbyname( $host ),
-				'dns'    => is_array( $records ) ? array_column( $records, 'ip' ) : array(),
-			);
+				'dns'    => is_array( $records ) ? array_column( $records, 'ip' ) : [],
+			];
 		}
 		$address = '';
 		if ( $found['dns'] && ! in_array( $found['system'], $found['dns'], true ) && BotStormRadar_Helpers::is_public_ip( $found['dns'][0] ) ) {
@@ -511,7 +521,7 @@ class BotStormRadar_Cache_Sampler {
 		self::$routes[ $host ] = $address;
 		return $address;
 	}
-	// github-build-only:end
+	// github-build-only:end.
 
 	/**
 	 * @param string $url
@@ -526,30 +536,32 @@ class BotStormRadar_Cache_Sampler {
 		}
 		return wp_safe_remote_get(
 			$url,
-			array(
+			[
 				'timeout'             => min( self::TIMEOUT, $left ),
 				'redirection'         => 0,
 				'sslverify'           => true,
 				'limit_response_size' => self::MAX_BODY,
-				'headers'             => array( 'Accept' => 'text/html' ),
+				'headers'             => [ 'Accept' => 'text/html' ],
 				'cookies'             => $cookies,
-			)
+			]
 		);
 	}
 
 	/**
-	 * @param array|WP_Error $response
+	 * Reduce a response to its status and headers, or to an error code.
+	 *
+	 * @param array|WP_Error $response HTTP response, as wp_remote_get() returns it.
 	 * @return array status, headers; or error
 	 */
 	private static function to_request( $response ) {
 		if ( is_wp_error( $response ) ) {
-			return array( 'error' => $response->get_error_code() );
+			return [ 'error' => $response->get_error_code() ];
 		}
 		$headers = wp_remote_retrieve_headers( $response );
-		return array(
+		return [
 			'status'  => (int) wp_remote_retrieve_response_code( $response ),
 			'headers' => is_object( $headers ) && method_exists( $headers, 'getAll' ) ? $headers->getAll() : (array) $headers,
-		);
+		];
 	}
 
 	/**
@@ -645,7 +657,7 @@ class BotStormRadar_Cache_Sampler {
 	 * it comes first in a browser's Cookie header.
 	 *
 	 * @param array  $cookies See collect_cookies().
-	 * @param string $url
+	 * @param string $url     URL of a page of the site.
 	 * @return array
 	 */
 	private static function cookies_for( array $cookies, $url ) {
@@ -653,8 +665,8 @@ class BotStormRadar_Cache_Sampler {
 		$host  = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
 		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
 		$path = '' === $path ? '/' : $path;
-		$send = array();
-		$best = array();
+		$send = [];
+		$best = [];
 		foreach ( $cookies as $c ) {
 			$domain_ok = $c['host_only'] ? $host === $c['domain'] : ( $host === $c['domain'] || substr( $host, -strlen( '.' . $c['domain'] ) ) === '.' . $c['domain'] );
 			$path_ok   = $path === $c['path'] || ( 0 === strpos( $path, $c['path'] ) && ( '/' === substr( $c['path'], -1 ) || '/' === substr( $path, strlen( $c['path'] ), 1 ) ) );
@@ -672,7 +684,7 @@ class BotStormRadar_Cache_Sampler {
 	/**
 	 * A request skipped for lack of time.
 	 *
-	 * @param array|WP_Error $response
+	 * @param array|WP_Error $response HTTP response, as wp_remote_get() returns it.
 	 * @return bool
 	 */
 	private static function out_of_time( $response ) {
@@ -682,7 +694,7 @@ class BotStormRadar_Cache_Sampler {
 	/**
 	 * Same host as the site, with or without www.
 	 *
-	 * @param string $url
+	 * @param string $url URL of a page of the site.
 	 * @return bool
 	 */
 	private static function same_site( $url ) {
