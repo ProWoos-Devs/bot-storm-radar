@@ -79,14 +79,14 @@ class BotStormRadar_Cache_Sampler {
 	 *
 	 * @var array host => public address to connect to, '' for the normal route.
 	 */
-	private static $routes = [];
+	private static $routes = array();
 	// github-build-only:end
 
 	/**
 	 * Register the daily sampling hook.
 	 */
 	public static function init() {
-		add_action( BotStormRadar_Client_IP::CRON_HOOK, [ __CLASS__, 'daily' ], 60, 0 );
+		add_action( BotStormRadar_Client_IP::CRON_HOOK, array( __CLASS__, 'daily' ), 60, 0 );
 	}
 
 	/**
@@ -176,19 +176,19 @@ class BotStormRadar_Cache_Sampler {
 	 * @return array See BotStormRadar_Cache_Check::analyze_site().
 	 */
 	public static function sample( $budget = self::BUDGET ) {
-		$deadline     = microtime( true ) + $budget;
+		$deadline = microtime( true ) + $budget;
 		// github-build-only:start
-		self::$routes = [];
+		self::$routes = array();
 		// github-build-only:end
 		/**
 		 * Readers for cache headers the plugin does not know.
 		 *
 		 * @param array $readers header name => callable( string $value ): string, one of the BotStormRadar_Cache_Check states.
 		 */
-		$custom  = (array) apply_filters( 'botstormradar_cache_check_readers', [] );
-		$samples = [];
-		$seen    = [];
-		$cookies = [];
+		$custom  = (array) apply_filters( 'botstormradar_cache_check_readers', array() );
+		$samples = array();
+		$seen    = array();
+		$cookies = array();
 
 		foreach ( self::pick_pages() as $kind => $url ) {
 			if ( microtime( true ) >= $deadline ) {
@@ -212,7 +212,7 @@ class BotStormRadar_Cache_Sampler {
 	 * @return array
 	 */
 	public static function pick_pages() {
-		$pages = [ 'home' => home_url( '/' ) ];
+		$pages = array( 'home' => home_url( '/' ) );
 
 		if ( function_exists( 'wc_get_page_permalink' ) && function_exists( 'wc_get_page_id' ) && wc_get_page_id( 'shop' ) > 0 ) {
 			$pages['shop'] = wc_get_page_permalink( 'shop' );
@@ -231,7 +231,7 @@ class BotStormRadar_Cache_Sampler {
 		 */
 		$pages = (array) apply_filters( 'botstormradar_cache_check_pages', $pages );
 
-		$out = [];
+		$out = array();
 		foreach ( $pages as $kind => $url ) {
 			if ( is_string( $url ) && '' !== $url && self::same_site( $url ) ) {
 				$out[ (string) $kind ] = $url;
@@ -248,13 +248,13 @@ class BotStormRadar_Cache_Sampler {
 	 */
 	private static function latest_permalink( $post_type ) {
 		$ids = get_posts(
-			[
+			array(
 				'post_type'    => $post_type,
 				'post_status'  => 'publish',
 				'has_password' => false,
 				'numberposts'  => 1,
 				'fields'       => 'ids',
-			]
+			)
 		);
 		return $ids ? (string) get_permalink( (int) $ids[0] ) : '';
 	}
@@ -267,13 +267,13 @@ class BotStormRadar_Cache_Sampler {
 	 */
 	private static function busiest_term_link( $taxonomy ) {
 		$terms = get_terms(
-			[
+			array(
 				'taxonomy'   => $taxonomy,
 				'hide_empty' => true,
 				'number'     => 1,
 				'orderby'    => 'count',
 				'order'      => 'DESC',
-			]
+			)
 		);
 		if ( is_wp_error( $terms ) || ! $terms ) {
 			return '';
@@ -301,19 +301,19 @@ class BotStormRadar_Cache_Sampler {
 		}
 		$seen[ $final ] = true;
 
-		$sample   = [
+		$sample   = array(
 			'kind'      => $kind,
 			'url'       => $final,
 			'has_nonce' => false,
-			'requests'  => [],
-		];
+			'requests'  => array(),
+		);
 		$response = $followed['response'];
 
 		for ( $i = 1; $i <= self::MAX_REQUESTS; $i++ ) {
 			if ( self::out_of_time( $response ) ) {
 				// One response that is no hit proves nothing about the cache.
 				if ( 2 === $i ) {
-					$sample['requests'] = [];
+					$sample['requests'] = array();
 				}
 				return $sample;
 			}
@@ -335,11 +335,11 @@ class BotStormRadar_Cache_Sampler {
 			if ( ! self::wait_for_retry( $deadline ) ) {
 				// One response that is no hit proves nothing about the cache.
 				if ( 1 === $i ) {
-					$sample['requests'] = [];
+					$sample['requests'] = array();
 				}
 				return $sample;
 			}
-			$response = self::get( $final, [], $deadline );
+			$response = self::get( $final, array(), $deadline );
 		}
 		return $sample;
 	}
@@ -380,11 +380,11 @@ class BotStormRadar_Cache_Sampler {
 				}
 				$request = self::to_request( $response );
 			}
-			return [
+			return array(
 				'kind'     => $page['kind'],
 				'cookies'  => array_keys( $send ),
 				'response' => $request,
-			];
+			);
 		}
 		return null;
 	}
@@ -411,7 +411,7 @@ class BotStormRadar_Cache_Sampler {
 	 * @return array url, response
 	 */
 	private static function follow( $url, $deadline ) {
-		$response = self::get( $url, [], $deadline );
+		$response = self::get( $url, array(), $deadline );
 		for ( $hop = 0; $hop < self::MAX_REDIRECTS; $hop++ ) {
 			$code = (int) wp_remote_retrieve_response_code( $response );
 			if ( is_wp_error( $response ) || $code < 300 || $code >= 400 ) {
@@ -427,12 +427,12 @@ class BotStormRadar_Cache_Sampler {
 				break;
 			}
 			$url      = $next;
-			$response = self::get( $url, [], $deadline );
+			$response = self::get( $url, array(), $deadline );
 		}
-		return [
+		return array(
 			'url'      => $url,
 			'response' => $response,
-		];
+		);
 	}
 
 	/**
@@ -478,7 +478,7 @@ class BotStormRadar_Cache_Sampler {
 		$port    = wp_parse_url( $url, PHP_URL_PORT );
 		$port    = $port ? (int) $port : ( 'http' === wp_parse_url( $url, PHP_URL_SCHEME ) ? 80 : 443 );
 		$connect = static function ( $handle ) use ( $host, $port, $address ) {
-			curl_setopt( $handle, CURLOPT_RESOLVE, [ $host . ':' . $port . ':' . $address ] ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- http_api_curl hands over the handle, and the HTTP API has no way to choose the address.
+			curl_setopt( $handle, CURLOPT_RESOLVE, array( $host . ':' . $port . ':' . $address ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- http_api_curl hands over the handle, and the HTTP API has no way to choose the address.
 		};
 		add_action( 'http_api_curl', $connect );
 		try {
@@ -508,11 +508,11 @@ class BotStormRadar_Cache_Sampler {
 		if ( self::$lookup ) {
 			$found = call_user_func( self::$lookup, $host );
 		} else {
-			$records = function_exists( 'dns_get_record' ) ? @dns_get_record( $host, DNS_A ) : []; // phpcs:ignore WordPress.PHP.NoSilencedErrors -- a failed lookup only means the normal route.
-			$found   = [
+			$records = function_exists( 'dns_get_record' ) ? @dns_get_record( $host, DNS_A ) : array(); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- a failed lookup only means the normal route.
+			$found   = array(
 				'system' => gethostbyname( $host ),
-				'dns'    => is_array( $records ) ? array_column( $records, 'ip' ) : [],
-			];
+				'dns'    => is_array( $records ) ? array_column( $records, 'ip' ) : array(),
+			);
 		}
 		$address = '';
 		if ( $found['dns'] && ! in_array( $found['system'], $found['dns'], true ) && BotStormRadar_Helpers::is_public_ip( $found['dns'][0] ) ) {
@@ -536,14 +536,14 @@ class BotStormRadar_Cache_Sampler {
 		}
 		return wp_safe_remote_get(
 			$url,
-			[
+			array(
 				'timeout'             => min( self::TIMEOUT, $left ),
 				'redirection'         => 0,
 				'sslverify'           => true,
 				'limit_response_size' => self::MAX_BODY,
-				'headers'             => [ 'Accept' => 'text/html' ],
+				'headers'             => array( 'Accept' => 'text/html' ),
 				'cookies'             => $cookies,
-			]
+			)
 		);
 	}
 
@@ -555,13 +555,13 @@ class BotStormRadar_Cache_Sampler {
 	 */
 	private static function to_request( $response ) {
 		if ( is_wp_error( $response ) ) {
-			return [ 'error' => $response->get_error_code() ];
+			return array( 'error' => $response->get_error_code() );
 		}
 		$headers = wp_remote_retrieve_headers( $response );
-		return [
+		return array(
 			'status'  => (int) wp_remote_retrieve_response_code( $response ),
 			'headers' => is_object( $headers ) && method_exists( $headers, 'getAll' ) ? $headers->getAll() : (array) $headers,
-		];
+		);
 	}
 
 	/**
@@ -614,10 +614,10 @@ class BotStormRadar_Cache_Sampler {
 			return null;
 		}
 		$value = trim( substr( $pair, $eq + 1 ) );
-		$attrs = [];
+		$attrs = array();
 		foreach ( $parts as $part ) {
-			$eq          = strpos( $part, '=' );
-			$key         = strtolower( trim( false === $eq ? $part : substr( $part, 0, $eq ) ) );
+			$eq            = strpos( $part, '=' );
+			$key           = strtolower( trim( false === $eq ? $part : substr( $part, 0, $eq ) ) );
 			$attrs[ $key ] = false === $eq ? '' : trim( substr( $part, $eq + 1 ) );
 		}
 		$host   = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
@@ -640,7 +640,7 @@ class BotStormRadar_Cache_Sampler {
 			$when = strtotime( $attrs['expires'] );
 			$gone = $gone || ( false !== $when && $when <= time() );
 		}
-		return [
+		return array(
 			'name'      => $name,
 			'value'     => $value,
 			'domain'    => '' === $domain ? $host : $domain,
@@ -648,7 +648,7 @@ class BotStormRadar_Cache_Sampler {
 			'path'      => $path,
 			'secure'    => isset( $attrs['secure'] ),
 			'gone'      => $gone,
-		];
+		);
 	}
 
 	/**
@@ -663,10 +663,10 @@ class BotStormRadar_Cache_Sampler {
 	private static function cookies_for( array $cookies, $url ) {
 		$https = 'https' === strtolower( (string) wp_parse_url( $url, PHP_URL_SCHEME ) );
 		$host  = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
-		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
-		$path = '' === $path ? '/' : $path;
-		$send = [];
-		$best = [];
+		$path  = (string) wp_parse_url( $url, PHP_URL_PATH );
+		$path  = '' === $path ? '/' : $path;
+		$send  = array();
+		$best  = array();
 		foreach ( $cookies as $c ) {
 			$domain_ok = $c['host_only'] ? $host === $c['domain'] : ( $host === $c['domain'] || substr( $host, -strlen( '.' . $c['domain'] ) ) === '.' . $c['domain'] );
 			$path_ok   = $path === $c['path'] || ( 0 === strpos( $path, $c['path'] ) && ( '/' === substr( $c['path'], -1 ) || '/' === substr( $path, strlen( $c['path'] ), 1 ) ) );
