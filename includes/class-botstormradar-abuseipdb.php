@@ -207,7 +207,7 @@ class BotStormRadar_AbuseIPDB {
 	public static function from_ban( array $row ) {
 		return [
 			'ip'       => (string) $row['ip_text'],
-			'single'   => (int) $row['prefix_len'] === ( false !== strpos( (string) $row['ip_text'], ':' ) ? 128 : 32 ),
+			'single'   => ( false !== strpos( (string) $row['ip_text'], ':' ) ? 128 : 32 ) === (int) $row['prefix_len'],
 			'reason'   => (string) $row['reason'],
 			'evidence' => is_array( $row['evidence'] ) ? $row['evidence'] : [],
 			'first'    => (int) $row['created_at'],
@@ -466,7 +466,7 @@ class BotStormRadar_AbuseIPDB {
 		}
 		if ( $c['ban_id'] > 0 ) {
 			global $wpdb;
-			$table = BotStormRadar_Bans::exports_table();
+			$table = esc_sql( BotStormRadar_Bans::exports_table() );
 			$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 				$wpdb->prepare(
 					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
@@ -474,7 +474,7 @@ class BotStormRadar_AbuseIPDB {
 					ON DUPLICATE KEY UPDATE remote_id = VALUES(remote_id), status = VALUES(status), attempts = attempts + 1, last_error = VALUES(last_error), updated_at = VALUES(updated_at)",
 					$c['ban_id'],
 					self::LAYER,
-					null === ( $res['score'] ?? null ) ? '' : 'score ' . (int) $res['score'],
+					isset( $res['score'] ) ? 'score ' . (int) $res['score'] : '',
 					empty( $res['ok'] ) ? 'error' : 'sent',
 					(string) $res['error'],
 					(int) $now
@@ -561,7 +561,7 @@ class BotStormRadar_AbuseIPDB {
 	 */
 	public static function export_status( $ban_id ) {
 		global $wpdb;
-		$table = BotStormRadar_Bans::exports_table();
+		$table = esc_sql( BotStormRadar_Bans::exports_table() );
 		return (string) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare( "SELECT status FROM {$table} WHERE ban_id = %d AND layer = %s", (int) $ban_id, self::LAYER ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
 		);
@@ -579,7 +579,7 @@ class BotStormRadar_AbuseIPDB {
 			return;
 		}
 		global $wpdb;
-		$table = BotStormRadar_Bans::exports_table();
+		$table = esc_sql( BotStormRadar_Bans::exports_table() );
 		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
@@ -616,8 +616,8 @@ class BotStormRadar_AbuseIPDB {
 			return 0;
 		}
 		global $wpdb;
-		$bans    = BotStormRadar_Bans::table();
-		$exports = BotStormRadar_Bans::exports_table();
+		$bans    = esc_sql( BotStormRadar_Bans::table() );
+		$exports = esc_sql( BotStormRadar_Bans::exports_table() );
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table names from $wpdb->prefix.
 		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 			$wpdb->prepare(

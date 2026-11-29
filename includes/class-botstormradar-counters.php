@@ -320,23 +320,25 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * @param string $key
-	 * @param mixed  $default
-	 * @return mixed
+	 * Read a stored value from the active counter backend.
+	 *
+	 * @param string $key      Counter key.
+	 * @param mixed  $fallback Value to return when the key is absent or has expired.
+	 * @return mixed The stored value, or the fallback.
 	 */
-	public static function get_value( $key, $default = null ) {
+	public static function get_value( $key, $fallback = null ) {
 		switch ( self::backend() ) {
 			case 'object_cache':
 				$v = wp_cache_get( $key, self::GROUP );
-				return false === $v ? $default : $v;
+				return false === $v ? $fallback : $v;
 			case 'apcu':
 				$ok = false;
 				$v  = apcu_fetch( self::$apcu_prefix . $key, $ok );
-				return $ok ? $v : $default;
+				return $ok ? $v : $fallback;
 			case 'memory':
-				return self::m_live( $key ) ? self::$mem[ $key ] : $default;
+				return self::m_live( $key ) ? self::$mem[ $key ] : $fallback;
 			default:
-				return self::t_get( $key, $default );
+				return self::t_get( $key, $fallback );
 		}
 	}
 
@@ -367,7 +369,36 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Claim a lock row in one statement, so two processes can never both hold it: INSERT IGNORE creates it, or an UPDATE takes it over once its expiry has passed. Each claim carries a random owner token. A get then a set, as with transients, lets two processes in between. The row lives in the plugin's own table (BotStormRadar_Bans::locks_table()): core's add_option() cannot claim atomically, it reads its cache and then inserts with ON DUPLICATE KEY UPDATE.
+	 * A lock that lives in the plugin's lock table whatever the counter
+	 * backend is, for state that itself lives in the database: a web request
+	 * and a WP-CLI process then see the same lock, also where APCu is on for
+	 * the web and off for the command line.
+	 *
+	 * @param string $key
+	 * @param int    $ttl
+	 * @return bool True when this call took the lock.
+	 */
+	public static function db_lock( $key, $ttl ) {
+		return self::db_claim( $key, $ttl );
+	}
+
+	/**
+	 * Release a db_lock(), only while this process still owns it.
+	 *
+	 * @param string $key
+	 */
+	public static function db_unlock( $key ) {
+		self::db_release( $key );
+	}
+
+	/**
+	 * Claim a lock row in one statement, so two processes can never both
+	 * hold it: INSERT IGNORE creates it, or an UPDATE takes it over once its
+	 * expiry has passed. Each claim carries a random owner token. A get then
+	 * a set, as with transients, lets two processes in between. The row lives
+	 * in the plugin's own table (BotStormRadar_Bans::locks_table()): core's
+	 * add_option() cannot claim atomically, it reads its cache and then
+	 * inserts with ON DUPLICATE KEY UPDATE.
 	 *
 	 * @param string $key Counter key.
 	 * @param int    $ttl Time to live in seconds.
@@ -432,7 +463,9 @@ class BotStormRadar_Counters {
 			return false;
 		}
 		$name = self::fallback_name( $key );
-		set_transient( $name, $token, max( 1, (int) $ttl ) );
+		if ( ! set_transient( $name, $token, max( 1, (int) $ttl ) ) || ! self::fallback_held( $key, $now ) ) {
+			return false;
+		}
 		// Written first, checked after: a process that got the row meanwhile
 		// checks for this transient after its insert, so one of the two sees
 		// the other.
@@ -738,17 +771,19 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * @param string $key
-	 * @param mixed  $default
-	 * @return mixed
+	 * Read a value from the transient backend's group for the key.
+	 *
+	 * @param string $key      Counter key.
+	 * @param mixed  $fallback Value to return when the key is absent.
+	 * @return mixed The stored value, or the fallback.
 	 */
-	private static function t_get( $key, $default ) {
+	private static function t_get( $key, $fallback ) {
 		$g    = self::t_group_of( $key );
 		$data = self::t_load( $g );
 		if ( 0 === strpos( $g, 'g:' ) ) {
-			return array_key_exists( '_v', $data ) ? $data['_v'] : $default;
+			return array_key_exists( '_v', $data ) ? $data['_v'] : $fallback;
 		}
-		return array_key_exists( $key, $data ) ? $data[ $key ] : $default;
+		return array_key_exists( $key, $data ) ? $data[ $key ] : $fallback;
 	}
 
 	/**

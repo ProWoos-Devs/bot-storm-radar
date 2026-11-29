@@ -92,6 +92,7 @@ class Bot_Storm_Radar {
 		require_once $dir . 'class-botstormradar-cache-check.php';
 		require_once $dir . 'class-botstormradar-cache-sampler.php';
 		require_once $dir . 'class-botstormradar-email-alerts.php';
+		require_once $dir . 'class-botstormradar-telemetry.php';
 		require_once $dir . 'class-botstormradar-admin.php';
 		require_once $dir . 'class-botstormradar-migration.php';
 		// github-build-only:start (build-zip.sh --wporg removes this block and the file it loads).
@@ -101,11 +102,13 @@ class Bot_Storm_Radar {
 		// Log-fed sources are read from the command line only.
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			require_once $dir . 'class-botstormradar-log-line.php';
+			require_once $dir . 'class-botstormradar-log-cursor.php';
 			require_once $dir . 'class-botstormradar-log-source.php';
 			require_once $dir . 'class-botstormradar-gate-replay.php';
 			require_once $dir . 'class-botstormradar-cli.php';
 			WP_CLI::add_command( 'bot-storm-radar', 'BotStormRadar_CLI' );
 			WP_CLI::add_command( 'bot-storm-radar source', 'BotStormRadar_CLI_Source' );
+			WP_CLI::add_command( 'bot-storm-radar telemetry', 'BotStormRadar_CLI_Telemetry' );
 		}
 	}
 
@@ -115,7 +118,7 @@ class Bot_Storm_Radar {
 	private function init_hooks() {
 		add_action( 'plugins_loaded', [ $this, 'on_plugins_loaded' ] );
 		add_action( 'init', [ $this, 'init' ] );
-		add_filter( 'cron_schedules', [ $this, 'cron_schedules' ] );
+		add_filter( 'cron_schedules', [ $this, 'cron_schedules' ] ); // phpcs:ignore WordPress.WP.CronInterval.CronSchedulesInterval -- the radar measures one minute at a time, so the tick must run every minute.
 		register_activation_hook( BOTSTORMRADAR_PLUGIN_FILE, [ $this, 'activate' ] );
 		register_deactivation_hook( BOTSTORMRADAR_PLUGIN_FILE, [ $this, 'deactivate' ] );
 	}
@@ -147,6 +150,7 @@ class Bot_Storm_Radar {
 		self::gate_list_downloads();
 		BotStormRadar_Tick::init();
 		BotStormRadar_Cache_Sampler::init();
+		BotStormRadar_Telemetry::init();
 		// Last: a refused request stops here (builds without the early gate).
 		BotStormRadar_Inline_Gate::init();
 	}
@@ -317,6 +321,8 @@ class Bot_Storm_Radar {
 			'trip_ban_repeat_hours' => 24,
 			// The daily page cache check (#115).
 			'cache_check_daily'     => 0,
+			// Usage reports (#134): '' never asked, 'yes' or 'no'.
+			'telemetry_consent'     => '',
 		];
 		// github-build-only:start
 		// On by default in the GitHub build, so the sites that run it keep their daily check.
@@ -324,11 +330,4 @@ class Bot_Storm_Radar {
 		// github-build-only:end.
 		return $defaults;
 	}
-}
-
-/**
- * @return Bot_Storm_Radar
- */
-function bot_storm_radar() {
-	return Bot_Storm_Radar::get_instance();
 }
