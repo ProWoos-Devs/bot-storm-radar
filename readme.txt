@@ -138,7 +138,7 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 == Changelog ==
 
 = 0.8.2 =
-* Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state and raises no warning or storm alert, and from the moment the fallback is full a count of missing pages or probes reached in that minute bans no address. The state card says from which minute the state was last judged.
+* Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state and raises no warning or storm alert, and from the moment the fallback is full a count of missing pages or probes reached in that minute bans no address. While the latest minutes are incomplete, the state card says from which minute the state was last judged.
 * Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17.
 * The sentences printed by the WP-CLI commands ingest, replay and source, and the sentences that were built from parts, can be translated. State names and status words inside them stay in English.
 * Code quality, with no change in behavior: docblocks, and the WordPress coding standards layout in most files.
