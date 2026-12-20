@@ -141,6 +141,9 @@ class BotStormRadar_Mail_Filter {
 			'ctx'    => self::light( $ctx ),
 			'q'      => null,
 		);
+		if ( ! $direct ) {
+			self::note( $level, $ctx['minute'], self::level_text( $level, 'held' ), null, false );
+		}
 		// A storm takes priority over a warning still waiting, unless that
 		// warning already had its qualifying minute (a late tick): then it
 		// goes out at the end of the tick, and the storm mail may follow.
@@ -451,7 +454,9 @@ class BotStormRadar_Mail_Filter {
 				/* translators: %d: number of recipients that failed */
 				return $storm ? __( 'Storm mail not sent: no recipient accepted it (%d failed).', 'bot-storm-radar' ) : __( 'Warning mail not sent: no recipient accepted it (%d failed).', 'bot-storm-radar' );
 			case 'superseded':
-				return __( 'Warning mail not sent: the storm mail replaces it.', 'bot-storm-radar' );
+				return __( 'Warning mail set aside: the storm mail replaces it.', 'bot-storm-radar' );
+			case 'held':
+				return $storm ? __( 'Storm mail pending: it waits for a minute of the episode that meets the mail filter.', 'bot-storm-radar' ) : __( 'Warning mail pending: it waits for a minute of the episode that meets the mail filter.', 'bot-storm-radar' );
 			case 'trial_superseded':
 				return __( 'Mail filter trial: no warning mail, the storm mail would have replaced it.', 'bot-storm-radar' );
 			case 'released':

@@ -28,8 +28,14 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 		// A warning that turns into a storm in the same minute is reported by
 		// the storm alert alone, unless storm alerts are switched off.
 		$merged = 'storm' === ( $ctx['continues_to'] ?? '' ) && BotStormRadar_Helpers::opt( 'alert_on_storm', 1 );
-		if ( $this->mails( $ctx ) && ! $merged && BotStormRadar_Helpers::opt( 'alert_on_warning', 1 ) ) {
-			$this->alert( 'warning', $ctx );
+		if ( $this->mails( $ctx ) && BotStormRadar_Helpers::opt( 'alert_on_warning', 1 ) ) {
+			if ( ! $merged ) {
+				$this->alert( 'warning', $ctx );
+			} elseif ( BotStormRadar_Mail_Filter::covers( $ctx ) && BotStormRadar_Mail_Filter::enabled() && ! BotStormRadar_Mail_Filter::legacy() ) {
+				// Held too, so it is due again if storm emails are switched
+				// off before the storm mail goes out.
+				BotStormRadar_Mail_Filter::hold( 'warning', $ctx );
+			}
 		}
 	}
 
