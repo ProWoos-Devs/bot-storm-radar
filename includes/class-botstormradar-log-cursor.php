@@ -1,8 +1,8 @@
 <?php
 /**
- * The read position in one log source: the files of a source, the inode and
- * byte offset reached in each, and the rotation handling that keeps a run from
- * losing or repeating lines (see class-botstormradar-log-source.php).
+ * The read position in one log file: its inode and the byte offset reached,
+ * and the rotation handling that keeps a run from losing or repeating lines.
+ * A log source holds one cursor per file (see class-botstormradar-log-source.php).
  *
  * @package Bot_Storm_Radar
  */

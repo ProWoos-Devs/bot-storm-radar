@@ -191,7 +191,7 @@ class Bot_Storm_Radar {
 	}
 
 	/**
-	 * One-minute schedule for the metrics tick and a daily one for list refreshes.
+	 * One-minute schedule for the metrics tick.
 	 *
 	 * @param array $schedules Registered cron schedules.
 	 * @return array
@@ -238,7 +238,7 @@ class Bot_Storm_Radar {
 	}
 
 	/**
-	 * Undo what activation set up: the tick and the daily events.
+	 * Undo what activation set up: the tick and the daily event.
 	 */
 	public function deactivate() {
 		// github-build-only:start

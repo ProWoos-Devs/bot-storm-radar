@@ -291,7 +291,7 @@ class BotStormRadar_CLI {
  * Define the log sources Bot Storm Radar reads.
  */
 class BotStormRadar_CLI_Source {
- // phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- the two WP-CLI command classes are registered together.
+ // phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- the WP-CLI command classes are registered together.
 
 	/**
 	 * Add or update a log source.
