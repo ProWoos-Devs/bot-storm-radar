@@ -20,8 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docblocks for classes, methods and properties (#128).
 - Development: `phpcs.xml.dist` with the WordPress standard for PHP 7.4 and WordPress 6.0, and the layout it fixes by itself applied to the code; no change in behavior (#129). The file stays out of the release zips (#148).
 
-#124 to #129 were contributed by Alkesh Miyani (@miyanialkesh7), now listed as a contributor in `readme.txt`.
-
 ## [0.8.1] - 2026-11-29
 
 ### Fixed

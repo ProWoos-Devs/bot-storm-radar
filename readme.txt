@@ -1,5 +1,5 @@
 === Bot Storm Radar ===
-Contributors: rafaelminuesa, alkesh7
+Contributors: rafaelminuesa
 Tags: security, bots, firewall, monitoring, bot protection
 Requires at least: 6.0
 Tested up to: 7.2
@@ -141,7 +141,7 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 * Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state, sends no alert and bans no address. The state card says from which minute the state was last judged.
 * Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17.
 * WP-CLI messages and three sentences that were built from parts can be translated.
-* Code quality, with no change in behavior: escaped table names, docblocks and the WordPress coding standards layout. Contributed by Alkesh Miyani.
+* Code quality, with no change in behavior: escaped table names, docblocks and the WordPress coding standards layout.
 
 = 0.8.1 =
 * Usage reports: a report covers only the time after your yes. The first report no longer counts the day before it, and a storm that began before it is not reported.
