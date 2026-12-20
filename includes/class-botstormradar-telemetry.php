@@ -521,7 +521,8 @@ class BotStormRadar_Telemetry {
 			}
 			++$counts['minutes'];
 			$counts['requests'] += (int) ( $row['total'] ?? 0 );
-			$score               = (int) ( $row['score'] ?? 0 );
+			// An incomplete minute never moved the state, so it is no warning or storm minute.
+			$score = empty( $row['incomplete'] ) ? (int) ( $row['score'] ?? 0 ) : 0;
 			if ( $score >= $settings['storm_threshold'] ) {
 				++$counts['storm_minutes'];
 			} elseif ( $score >= $settings['warning_threshold'] ) {

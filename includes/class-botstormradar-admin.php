@@ -816,6 +816,9 @@ class BotStormRadar_Admin {
 					<?php if ( (int) ( $last['refused'] ?? 0 ) > 0 ) : ?>
 						<div class="bsr-card-sub"><?php /* translators: %d: number of requests */ printf( esc_html__( '%d refused by the web server (403, 429, 444), not counted', 'bot-storm-radar' ), (int) $last['refused'] ); ?></div>
 					<?php endif; ?>
+					<?php if ( ! empty( $last['incomplete'] ) ) : ?>
+						<div class="bsr-card-sub bsr-danger"><?php esc_html_e( 'Incomplete minute: the counter store was full, so more addresses visited than were counted. It does not change the state or the baseline.', 'bot-storm-radar' ); ?></div>
+					<?php endif; ?>
 					<div class="bsr-card-sub"><?php echo esc_html( wp_date( get_option( 'time_format' ), (int) $last['m'] * 60 ) ); ?></div>
 				<?php elseif ( $is_site ) : ?>
 					<div class="bsr-card-sub"><?php esc_html_e( 'No minute has been processed yet. The tick runs every minute through WP cron, or on the next front-end request when cron is late.', 'bot-storm-radar' ); ?></div>
@@ -836,6 +839,15 @@ class BotStormRadar_Admin {
 				<div class="bsr-card-sub <?php echo 'transient' === $backend ? 'bsr-danger' : ''; ?>"><strong><?php esc_html_e( 'Counters:', 'bot-storm-radar' ); ?></strong> <?php echo esc_html( BotStormRadar_Counters::backend_label() ); ?>
 					<?php if ( 'transient' === $backend ) : ?>
 						<br /><?php esc_html_e( 'The fallback writes to the database on every request and can lose counts under load. Install a persistent object cache (Redis, Memcached) or enable APCu.', 'bot-storm-radar' ); ?>
+						<?php
+						$incomplete = 0;
+						foreach ( $rows as $r ) {
+							$incomplete += empty( $r['incomplete'] ) ? 0 : 1;
+						}
+						?>
+						<?php if ( $incomplete > 0 ) : ?>
+							<br /><?php /* translators: %d: number of minutes */ printf( esc_html( _n( '%d minute of the last 24 hours was incomplete because the fallback was full. Such a minute changes neither the state nor the baseline.', '%d minutes of the last 24 hours were incomplete because the fallback was full. Such minutes change neither the state nor the baseline.', $incomplete, 'bot-storm-radar' ) ), (int) $incomplete ); ?>
+						<?php endif; ?>
 					<?php endif; ?>
 				</div>
 				<?php
@@ -1097,7 +1109,7 @@ class BotStormRadar_Admin {
 			}
 			$bh = (int) round( ( (int) $r['ips'] / $max_ip ) * ( $h - 20 ) );
 			if ( $bh > 0 ) {
-				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( sprintf( '%s: %d addresses, %d requests, score %d', wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] ) ) );
+				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( sprintf( empty( $r['incomplete'] ) ? '%s: %d addresses, %d requests, score %d' : '%s: %d addresses, %d requests, score %d (incomplete)', wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] ) ) );
 			}
 			$points[] = sprintf( '%d,%d', $x, $h - (int) round( ( (int) $r['score'] / 100 ) * ( $h - 20 ) ) );
 		}
@@ -1294,6 +1306,9 @@ class BotStormRadar_Admin {
 		if ( $last ) {
 			/* translators: 1: storm score, 2: number of requests, 3: number of distinct addresses */
 			printf( '<p>%s</p>', esc_html( sprintf( __( 'Last minute: score %1$d, %2$d requests from %3$d addresses.', 'bot-storm-radar' ), (int) $last['score'], (int) $last['total'], (int) $last['ips'] ) ) );
+			if ( ! empty( $last['incomplete'] ) ) {
+				echo '<p class="bsr-danger">' . esc_html__( 'That minute is incomplete: the counter store was full.', 'bot-storm-radar' ) . '</p>';
+			}
 		}
 		if ( is_array( $state['last_storm'] ) ) {
 			$ls = $state['last_storm'];

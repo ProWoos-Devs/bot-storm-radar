@@ -134,6 +134,12 @@ class BotStormRadar_Storm {
 	 * @return array
 	 */
 	public static function step( array $row, $opts = null, $source = BotStormRadar_Sources::SITE ) {
+		// A minute whose counters ran full says too little to act on: it moves
+		// no streak either way, so it starts nothing, ends nothing and sends
+		// no alert.
+		if ( ! empty( $row['incomplete'] ) ) {
+			return array();
+		}
 		$opts  = null === $opts ? BotStormRadar_Helpers::get_options() : $opts;
 		$state = self::get_state( $source );
 		$made  = array();

@@ -43,10 +43,18 @@ class BotStormRadar_Counters {
 	const TTL_GLOBAL = 86400;
 
 	/**
-	 * Transient fallback: cap on entries per bucket. Beyond it, unknown keys
-	 * increment as first hits without being stored.
+	 * Transient fallback: cap on entries per bucket. Once a bucket is full, a
+	 * new per-entity key (see ENTITY_PREFIXES) is neither stored nor counted,
+	 * and the bucket is marked full so the minute can be reported as
+	 * incomplete. The aggregate counters are always stored.
 	 */
 	const TRANSIENT_CAP = 2000;
+
+	/**
+	 * Minute counters that exist once per address, network, user agent or
+	 * session. Only these are unbounded, so only these fall under the cap.
+	 */
+	const ENTITY_PREFIXES = array( 'ip:', 'net:', 'ua:', 'sess:', 'beacon_ip:', 'p404:', 'gprobe:' );
 
 	/**
 	 * The backend in use.
@@ -187,7 +195,7 @@ class BotStormRadar_Counters {
 	 * @param string $key Counter key.
 	 * @param int    $ttl Time to live in seconds.
 	 * @param int    $by  Step (the gate channel drain adds a minute's count at once).
-	 * @return int The new value (0 on backend failure).
+	 * @return int The new value (0 on backend failure, or when a full transient bucket could not take a new key).
 	 */
 	public static function incr( $key, $ttl = self::TTL_MINUTE, $by = 1 ) {
 		$by = max( 1, (int) $by );
@@ -598,6 +606,20 @@ class BotStormRadar_Counters {
 	}
 
 	/**
+	 * Tell whether a minute's bucket filled up, so that some addresses, networks, user agents or sessions of that minute were not counted. Only the transient backend has a cap; the others always answer false.
+	 *
+	 * @param int $minute Minute number (Unix time divided by 60).
+	 * @return bool
+	 */
+	public static function minute_full( $minute ) {
+		if ( 'transient' !== self::backend() ) {
+			return false;
+		}
+		$data = self::t_load( 'm:' . (int) $minute );
+		return ! empty( $data['_full'] );
+	}
+
+	/**
 	 * Write buffered transient data now (tests, and the inline tick before it
 	 * reads the previous minute).
 	 */
@@ -761,13 +783,39 @@ class BotStormRadar_Counters {
 			self::$t_dirty[ $g ]          = true;
 			return (int) self::$t_groups[ $g ][ $key ];
 		}
-		if ( count( self::$t_groups[ $g ] ) >= self::TRANSIENT_CAP ) {
-			return $by; // Bucket full: count as a first hit without storing it.
+		if ( self::t_is_entity( $key ) && count( self::$t_groups[ $g ] ) >= self::TRANSIENT_CAP ) {
+			// Bucket full: the key is not stored and not counted. Answering
+			// with a first hit here would count every later request of this
+			// address as a new address.
+			if ( empty( self::$t_groups[ $g ]['_full'] ) ) {
+				self::$t_groups[ $g ]['_full'] = 1;
+				self::$t_dirty[ $g ]           = true;
+			}
+			return 0;
 		}
 		self::$t_groups[ $g ][ $key ] = $by;
 		self::$t_groups[ $g ]['_ttl'] = $ttl;
 		self::$t_dirty[ $g ]          = true;
 		return $by;
+	}
+
+	/**
+	 * Tell whether a minute key is one per address, network, user agent or session.
+	 *
+	 * @param string $key Counter key.
+	 * @return bool
+	 */
+	private static function t_is_entity( $key ) {
+		$parts = explode( ':', $key, 3 );
+		if ( count( $parts ) < 3 ) {
+			return false;
+		}
+		foreach ( self::ENTITY_PREFIXES as $prefix ) {
+			if ( 0 === strpos( $parts[2], $prefix ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

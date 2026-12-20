@@ -79,6 +79,12 @@ class BotStormRadar_Metrics {
 			$row[ $k ] = (int) ( $vals[ $p . $k ] ?? 0 );
 		}
 		$row['single'] = max( 0, $row['ips'] - $row['multi'] );
+		// The counter store ran full during this minute: the per-address
+		// figures cover only the addresses that fit. The row is kept for
+		// display, and the baseline and the state machine leave it out.
+		if ( BotStormRadar_Counters::minute_full( $minute ) ) {
+			$row['incomplete'] = 1;
+		}
 
 		$row['classes'] = array();
 		foreach ( $classes as $c ) {
@@ -263,6 +269,10 @@ class BotStormRadar_Metrics {
 		if ( $gate > 0 ) {
 			/* translators: 1: number of requests refused by the gate, 2: probes among them, 3: requests from banned addresses among them */
 			$volume .= ' ' . sprintf( __( '%1$d requests refused by the gate (%2$d probes, %3$d from banned addresses) are not counted.', 'bot-storm-radar' ), $gate, (int) ( $row['gate_probe'] ?? 0 ), (int) ( $row['gate_ban'] ?? 0 ) );
+		}
+
+		if ( ! empty( $row['incomplete'] ) ) {
+			$volume .= ' ' . __( 'This minute is incomplete: the counter store was full, so the addresses beyond its limit were not counted. It is left out of the baseline and does not change the state.', 'bot-storm-radar' );
 		}
 
 		if ( empty( $parts ) ) {
