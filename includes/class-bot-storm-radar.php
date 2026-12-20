@@ -247,6 +247,10 @@ class Bot_Storm_Radar {
 		BotStormRadar_Migration::repair_chunk_indexes();
 		// 0.7.1 and 0.7.2 kept the transient-backend locks in the options table (#115).
 		BotStormRadar_Counters::drop_option_locks();
+		// Proxy sightings recorded before 0.9.0 are counted afresh.
+		if ( '' !== $stored && version_compare( $stored, '0.9.0', '<' ) ) {
+			delete_option( BotStormRadar_Client_IP::SUSPECT_OPTION );
+		}
 		// A new version brings a new gate: rebuild the state and the bundle.
 		BotStormRadar_Inline_Gate::store();
 		// github-build-only:start

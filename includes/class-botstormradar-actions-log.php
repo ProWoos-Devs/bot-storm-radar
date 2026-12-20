@@ -67,6 +67,11 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	public function on_calm( array $ctx ) {
 		$this->log( $ctx );
 		$filtered = BotStormRadar_Mail_Filter::covers( $ctx ) && 'calm' === $ctx['to'];
+		// A mail still held from while the filter was on goes out before the
+		// all-clear once the filter is off.
+		if ( $filtered && ! BotStormRadar_Mail_Filter::enabled() ) {
+			BotStormRadar_Mail_Filter::flush();
+		}
 		if ( $this->mails( $ctx ) && 'calm' === $ctx['to'] && in_array( $ctx['from'], array( 'cooling', 'storm' ), true ) && BotStormRadar_Helpers::opt( 'alert_on_calm', 1 ) ) {
 			// With the filter on, the all-clear needs a mail of the episode
 			// that went out; with it off, allow_calm() only records the trial.

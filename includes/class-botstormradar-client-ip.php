@@ -304,6 +304,10 @@ class BotStormRadar_Client_IP {
 		if ( wp_doing_ajax() || wp_doing_cron() ) {
 			return;
 		}
+		// Only the site's administrators count.
+		if ( ! is_user_logged_in() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
 		$opts = BotStormRadar_Helpers::get_options();
 		if ( ! empty( $opts['trust_all_forwarding'] ) ) {
 			return;
