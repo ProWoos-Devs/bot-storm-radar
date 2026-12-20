@@ -47,7 +47,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	 * @param array  $ctx
 	 */
 	private function alert( $level, array $ctx ) {
-		if ( ! BotStormRadar_Mail_Filter::covers( $ctx ) ) {
+		if ( ! BotStormRadar_Mail_Filter::covers( $ctx ) || BotStormRadar_Mail_Filter::legacy() ) {
 			BotStormRadar_Email_Alerts::send_transition( $ctx );
 			return;
 		}
@@ -66,7 +66,8 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 
 	public function on_calm( array $ctx ) {
 		$this->log( $ctx );
-		$filtered = BotStormRadar_Mail_Filter::covers( $ctx ) && 'calm' === $ctx['to'];
+		$ends     = BotStormRadar_Mail_Filter::covers( $ctx ) && 'calm' === $ctx['to'];
+		$filtered = $ends && ! BotStormRadar_Mail_Filter::legacy();
 		// A storm mail still held from while the filter was on goes out
 		// before the all-clear once the filter is off; a warning that ends
 		// in calm is over and stays unsent.
@@ -84,7 +85,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 				BotStormRadar_Email_Alerts::send_transition( $ctx );
 			}
 		}
-		if ( $filtered ) {
+		if ( $ends ) {
 			BotStormRadar_Mail_Filter::close( $ctx );
 		}
 	}

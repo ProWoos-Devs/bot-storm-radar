@@ -56,30 +56,33 @@ class BotStormRadar_Mail_Filter {
 			'levels'   => is_array( $s['levels'] ?? null ) ? $s['levels'] : array(),
 			'accepted' => ! empty( $s['accepted'] ),
 			'would'    => ! empty( $s['would'] ),
+			'legacy'   => ! empty( $s['legacy'] ),
 		);
 	}
 
 	/**
 	 * An episode under way when the plugin is updated from a version without
-	 * the filter: its mail went out then, so the all-clear may follow.
-	 *
-	 * @param int $minute
+	 * the filter runs to its end under the old rules: mails go out as they
+	 * did, whatever the setting.
 	 */
-	public static function carry_over( $minute ) {
-		$s = self::get_state();
-		if ( 0 === $s['ep'] ) {
-			$s['ep'] = (int) $minute;
-		}
-		$s['accepted'] = true;
-		$s['would']    = true;
+	public static function carry_over() {
+		$s           = self::get_state();
+		$s['legacy'] = true;
 		self::save( $s );
+	}
+
+	/**
+	 * @return bool Whether the current episode began before the filter existed.
+	 */
+	public static function legacy() {
+		return self::get_state()['legacy'];
 	}
 
 	/**
 	 * @param array $s
 	 */
 	private static function save( array $s ) {
-		if ( 0 === $s['ep'] && empty( $s['levels'] ) && ! $s['accepted'] && ! $s['would'] ) {
+		if ( 0 === $s['ep'] && empty( $s['levels'] ) && ! $s['accepted'] && ! $s['would'] && empty( $s['legacy'] ) ) {
 			delete_option( self::OPTION );
 			return;
 		}

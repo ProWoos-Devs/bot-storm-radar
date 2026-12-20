@@ -193,6 +193,7 @@ class Bot_Storm_Radar {
 		if ( ! BotStormRadar_Migration::prefix() ) {
 			return; // Another process is moving the stored names; the next load finishes the upgrade.
 		}
+		self::upgrade_from( get_option( self::VERSION_OPTION, '' ) );
 		$defaults = self::get_default_options();
 		$existing = get_option( self::OPTION_KEY, array() );
 		update_option( self::OPTION_KEY, wp_parse_args( is_array( $existing ) ? $existing : array(), $defaults ) );
@@ -234,6 +235,25 @@ class Bot_Storm_Radar {
 	 * Housekeeping when the code version changes without a re-activation:
 	 * reschedule cron hooks, drop options earlier versions no longer read.
 	 */
+	/**
+	 * One-time steps for an install coming from an older version, run by
+	 * maybe_upgrade() and by activate(), whichever sees the old version.
+	 *
+	 * @param string $stored The version stored before this one.
+	 */
+	private static function upgrade_from( $stored ) {
+		if ( '' === (string) $stored || version_compare( $stored, '0.9.0', '>=' ) ) {
+			return;
+		}
+		// Proxy sightings recorded before 0.9.0 are counted afresh.
+		delete_option( BotStormRadar_Client_IP::SUSPECT_OPTION );
+		// An episode under way keeps the mail rules it began with.
+		$st = BotStormRadar_Storm::get_state();
+		if ( 'calm' !== ( $st['state'] ?? 'calm' ) ) {
+			BotStormRadar_Mail_Filter::carry_over();
+		}
+	}
+
 	private function maybe_upgrade() {
 		$stored = get_option( self::VERSION_OPTION, '' );
 		if ( BOTSTORMRADAR_VERSION === $stored ) {
@@ -247,15 +267,7 @@ class Bot_Storm_Radar {
 		BotStormRadar_Migration::repair_chunk_indexes();
 		// 0.7.1 and 0.7.2 kept the transient-backend locks in the options table (#115).
 		BotStormRadar_Counters::drop_option_locks();
-		// Proxy sightings recorded before 0.9.0 are counted afresh.
-		if ( '' !== $stored && version_compare( $stored, '0.9.0', '<' ) ) {
-			delete_option( BotStormRadar_Client_IP::SUSPECT_OPTION );
-			$bsr_st = BotStormRadar_Storm::get_state();
-			$bsr_ao = BotStormRadar_Helpers::opt( 'alert_on_storm', 1 ) || BotStormRadar_Helpers::opt( 'alert_on_warning', 1 );
-			if ( 'calm' !== ( $bsr_st['state'] ?? 'calm' ) && $bsr_ao ) {
-				BotStormRadar_Mail_Filter::carry_over( (int) floor( time() / 60 ) );
-			}
-		}
+		self::upgrade_from( $stored );
 		// A new version brings a new gate: rebuild the state and the bundle.
 		BotStormRadar_Inline_Gate::store();
 		// github-build-only:start
