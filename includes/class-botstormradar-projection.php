@@ -57,6 +57,9 @@ class BotStormRadar_Projection {
 			'written_at' => $now,
 			'generation' => BotStormRadar_Bans::generation(),
 			'mode'       => 'enforce' === ( $opts['ban_mode'] ?? 'observe' ) ? 'enforce' : 'observe',
+			// A suspected undeclared proxy: no ban applies, and the guard
+			// leaves the bans list empty too (#162).
+			'suspended'  => BotStormRadar_Client_IP::ip_rules_suspended(),
 			'trust'      => BotStormRadar_Client_IP::trust_config(),
 			'protected'  => array(
 				'allowlist' => BotStormRadar_Helpers::parse_list( $opts['allowlist'] ?? '' ),

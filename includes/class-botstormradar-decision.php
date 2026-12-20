@@ -14,6 +14,122 @@ defined( 'BOTSTORMRADAR_GATE' ) || defined( 'ABSPATH' ) || exit;
 class BotStormRadar_Decision {
 
 	/**
+	 * Headers in which a sender claims to forward for another address.
+	 */
+	const FORWARD_KEYS = array( 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_CLIENT_IP', 'HTTP_CF_CONNECTING_IP', 'HTTP_FORWARDED' );
+
+	/**
+	 * Fetch Metadata headers a browser sends with every request over HTTPS.
+	 */
+	const FETCH_KEYS = array( 'HTTP_SEC_FETCH_SITE', 'HTTP_SEC_FETCH_DEST' );
+
+	/**
+	 * Why a refused probe or a page 404 must not count toward an automatic
+	 * ban of its address, '' when it may (#162). The request is refused all
+	 * the same; it only adds nothing to any per-address count.
+	 *
+	 *   embedded   a browser says another site made it fetch this, or that
+	 *              it is fetching it as part of a page (an image, a script, a
+	 *              frame): a visitor of a page that embeds the path never
+	 *              chose to ask for it;
+	 *   forwarded  the sender is neither a CDN edge nor a declared or local
+	 *              proxy, yet claims to forward for another public address:
+	 *              it may be an undeclared proxy whose ban would refuse
+	 *              everyone behind it.
+	 *
+	 * A forwarding claim is never believed: it only withholds this request
+	 * from the counts. It never picks the address to ban, lifts a ban or
+	 * protects anyone. A scanner that adds such a header still gets its 403.
+	 *
+	 * @param array $server
+	 * @param array $trust  cloudflare, proxies, trust_all.
+	 * @return string embedded | forwarded | ''
+	 */
+	public static function withheld( array $server, array $trust ) {
+		if ( self::embedded( $server ) ) {
+			return 'embedded';
+		}
+		return self::forwarded_claim( $server, $trust ) ? 'forwarded' : '';
+	}
+
+	/**
+	 * Whether Fetch Metadata marks the request as made for another site or as
+	 * part of a page. A request without these headers is not marked.
+	 *
+	 * @param array $server
+	 * @return bool
+	 */
+	public static function embedded( array $server ) {
+		$site = self::server_value( $server, 'HTTP_SEC_FETCH_SITE' );
+		$dest = self::server_value( $server, 'HTTP_SEC_FETCH_DEST' );
+		return in_array( $site, array( 'cross-site', 'same-site' ), true ) || ! in_array( $dest, array( '', 'document', 'empty' ), true );
+	}
+
+	/**
+	 * Whether a public sender that is no known proxy claims, in any
+	 * forwarding header, to forward for a different public address. Nothing
+	 * to check when the owner trusts every forwarding header, or when the
+	 * sender is a CDN edge, a declared proxy or a private address (the
+	 * resolver already reads the forwarded address then).
+	 *
+	 * @param array $server
+	 * @param array $trust
+	 * @return bool
+	 */
+	public static function forwarded_claim( array $server, array $trust ) {
+		if ( ! empty( $trust['trust_all'] ) ) {
+			return false;
+		}
+		$remote = BotStormRadar_IP_Resolver::normalize( self::server_value( $server, 'REMOTE_ADDR', false ) );
+		if ( '' === $remote || ! BotStormRadar_IP_Resolver::is_public_ip( $remote ) ) {
+			return false;
+		}
+		$cf      = isset( $trust['cloudflare'] ) && is_array( $trust['cloudflare'] ) ? $trust['cloudflare'] : array();
+		$proxies = isset( $trust['proxies'] ) ? BotStormRadar_IP_Resolver::parse_list( $trust['proxies'] ) : array();
+		if ( BotStormRadar_IP_Resolver::ip_in_list( $remote, $cf ) || BotStormRadar_IP_Resolver::ip_in_list( $remote, $proxies ) ) {
+			return false;
+		}
+		$self = inet_pton( $remote );
+		foreach ( self::FORWARD_KEYS as $key ) {
+			$value = self::server_value( $server, $key, false );
+			if ( '' === $value ) {
+				continue;
+			}
+			if ( 'HTTP_FORWARDED' === $key ) {
+				// RFC 7239 names each hop in a for= pair; an IPv6 address
+				// comes quoted in brackets, either may carry a port.
+				preg_match_all( '/for\s*=\s*"?\[?([0-9a-fA-F.:]+)/i', $value, $m );
+				$parts = $m[1];
+			} else {
+				$parts = explode( ',', $value );
+			}
+			foreach ( $parts as $part ) {
+				$ip = BotStormRadar_IP_Resolver::normalize( $part );
+				if ( '' !== $ip && BotStormRadar_IP_Resolver::is_public_ip( $ip ) && inet_pton( $ip ) !== $self ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * One server variable as a trimmed string, '' when absent.
+	 *
+	 * @param array  $server
+	 * @param string $key
+	 * @param bool   $lower
+	 * @return string
+	 */
+	private static function server_value( array $server, $key, $lower = true ) {
+		if ( ! isset( $server[ $key ] ) || ! is_scalar( $server[ $key ] ) ) {
+			return '';
+		}
+		$v = trim( (string) $server[ $key ] );
+		return $lower ? strtolower( $v ) : $v;
+	}
+
+	/**
 	 * Whether a provisional ban still holds: not expired, decided under the
 	 * current generation (any unban, mode switch or settings change since
 	 * raised it), and the address not unbanned after it was decided.
@@ -53,9 +169,10 @@ class BotStormRadar_Decision {
 		$probe = BotStormRadar_Probe::classify( (string) ( $server['REQUEST_URI'] ?? '' ), isset( $state['probe'] ) && is_array( $state['probe'] ) ? $state['probe'] : array(), (string) ( $server['SCRIPT_FILENAME'] ?? '' ) );
 		if ( '' !== $probe ) {
 			return array(
-				'action' => 'probe',
-				'why'    => $probe,
-				'ip'     => $ip,
+				'action'   => 'probe',
+				'why'      => $probe,
+				'ip'       => $ip,
+				'withheld' => self::withheld( $server, $trust ),
 			);
 		}
 		if ( false === $ip ) {
@@ -69,6 +186,15 @@ class BotStormRadar_Decision {
 			return array(
 				'action' => 'pass',
 				'why'    => 'protected',
+				'ip'     => $ip,
+			);
+		}
+		// An undeclared proxy seems to sit in front of the site: every address
+		// may be the proxy's, so no ban applies until the owner settles it.
+		if ( ! empty( $state['suspended'] ) ) {
+			return array(
+				'action' => 'pass',
+				'why'    => 'suspended',
 				'ip'     => $ip,
 			);
 		}

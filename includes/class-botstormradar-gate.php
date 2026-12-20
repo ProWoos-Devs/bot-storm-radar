@@ -77,9 +77,13 @@ class BotStormRadar_Gate {
 			}
 		);
 		if ( 'ban' === $d['action'] || 'probe' === $d['action'] ) {
+			// A probe withheld from bans (embedded in a page, or sent by an
+			// unknown forwarder) is counted without its address, so it adds
+			// to no per-address count and no trip, here or in the drain.
+			$counted = 'probe' !== $d['action'] || '' === ( $d['withheld'] ?? '' );
 			// The radar learns about it through the channel (drained by the tick).
-			BotStormRadar_Channel::write( $dir, $d['action'], 'probe' === $d['action'] ? $d['why'] : '', (string) $d['ip'] );
-			if ( 'probe' === $d['action'] ) {
+			BotStormRadar_Channel::write( $dir, $d['action'], 'probe' === $d['action'] ? $d['why'] : '', $counted ? (string) $d['ip'] : '' );
+			if ( 'probe' === $d['action'] && $counted ) {
 				// Paths and user agent for the Bans tab and abuse reports (bounded, query strings cut).
 				BotStormRadar_Channel::evidence_add( $dir, (string) $d['ip'], (string) ( $_SERVER['REQUEST_METHOD'] ?? '' ), (string) ( $_SERVER['REQUEST_URI'] ?? '' ), (string) ( $_SERVER['HTTP_USER_AGENT'] ?? '' ), $now ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- cut to printable ASCII and bounded by evidence_clean().
 				self::probe_trip( $dir, (string) $d['ip'], $state, $now, (string) ( $_SERVER['HTTP_USER_AGENT'] ?? '' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- only matched against the bot patterns.
@@ -96,7 +100,9 @@ class BotStormRadar_Gate {
 	 * event. Protected addresses never trip. A user agent that claims a
 	 * verified-bot family gets no provisional ban: the gate cannot verify it,
 	 * so it sends a `claimtrip` event and the radar decides after verifying.
-	 * Returns trip | wouldban | claimtrip | ''.
+	 * Nothing trips while IP rules are suspended (a suspected undeclared
+	 * proxy), and in enforce mode nothing trips for an address whose ban is
+	 * still in force. Returns trip | wouldban | claimtrip | ''.
 	 *
 	 * @param string $dir
 	 * @param string $ip
@@ -107,7 +113,12 @@ class BotStormRadar_Gate {
 	 */
 	public static function probe_trip( $dir, $ip, array $state, $now, $ua = '' ) {
 		$cfg = $state['trips']['probe'] ?? null;
-		if ( ! is_array( $cfg ) || empty( $cfg['count'] ) || '' === $ip || ! BotStormRadar_Channel::apcu() || BotStormRadar_Decision::is_protected( $ip, $state ) ) {
+		if ( ! is_array( $cfg ) || empty( $cfg['count'] ) || '' === $ip || ! empty( $state['suspended'] ) || ! BotStormRadar_Channel::apcu() || BotStormRadar_Decision::is_protected( $ip, $state ) ) {
+			return '';
+		}
+		// A ban in force is not extended by more probes from the same address
+		// (#162): a new one can follow once it has run out.
+		if ( 'enforce' === ( $state['mode'] ?? 'observe' ) && ( BotStormRadar_Decision::banned( $ip, $state, $now ) || BotStormRadar_Decision::provisional_holds( BotStormRadar_Channel::ban_get( $dir, $ip ), $ip, $state, $now ) ) ) {
 			return '';
 		}
 		$n = BotStormRadar_Channel::probe_count( $dir, $ip, (int) ( $cfg['window'] ?? 600 ), $now );

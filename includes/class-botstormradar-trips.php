@@ -23,7 +23,10 @@
  *     and is dropped after a day: an unchecked claim is never banned;
  *   - observe mode (the default) records a would-be ban and writes no ban;
  *   - enforce mode writes the ban: base length, or the repeat length when
- *     the address was banned in the last day.
+ *     the address was banned in the last day; an address whose ban is
+ *     still in force is left as it is (`active`);
+ *   - nothing is banned or recorded while IP rules are suspended because
+ *     an undeclared proxy seems to sit in front of the site (the guard).
  * No mail per trip; one digest when more than DIGEST_COUNT addresses trip
  * within an hour.
  *
@@ -87,7 +90,7 @@ class BotStormRadar_Trips {
 	}
 
 	/**
-	 * One trip. Returns what happened: banned | would | pending | guarded | verified-bot.
+	 * One trip. Returns what happened: banned | active | would | pending | guarded | verified-bot.
 	 *
 	 * @param string   $ip
 	 * @param string   $reason   probe | 404
@@ -117,8 +120,13 @@ class BotStormRadar_Trips {
 		if ( 'enforce' !== $s['mode'] ) {
 			return BotStormRadar_Bans::would_ban( $ip, $reason, $evidence, $now ) ? 'would' : 'guarded';
 		}
-		$ttl = isset( $s[ $reason ]['ttl'] ) ? (int) $s[ $reason ]['ttl'] : (int) $s['probe']['ttl'];
 		$old = BotStormRadar_Bans::get( $ip );
+		// A ban in force is neither renewed nor lengthened by another trip
+		// (#162); the repeat length applies to a new trip after it ran out.
+		if ( $old && empty( $old['unbanned_at'] ) && (int) $old['expires_at'] > $now ) {
+			return 'active';
+		}
+		$ttl = isset( $s[ $reason ]['ttl'] ) ? (int) $s[ $reason ]['ttl'] : (int) $s['probe']['ttl'];
 		if ( $old && max( (int) $old['created_at'], (int) $old['updated_at'] ) > $now - DAY_IN_SECONDS ) {
 			$ttl = max( $ttl, (int) $s['ttl_repeat'] ); // A repeat within a day.
 		}
