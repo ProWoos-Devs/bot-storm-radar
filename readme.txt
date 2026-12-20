@@ -23,7 +23,7 @@ It also protects. It refuses requests for files only scanners ask for before Wor
 * **Swarm metrics every minute.** Single-hit ratio, asset ratio, user-agent evenness, error pressure and endpoint concentration, combined into one storm score and gated by traffic volume.
 * **Learned baseline.** Over the first seven days the plugin learns the site's normal number of distinct addresses per minute and its normal asset ratio, and shows them beside each threshold.
 * **Storm states.** Calm, warning, storm and cooling. Every transition is logged with the numbers that caused it and an explanation in words.
-* **Alerts** by plain-text email on warning, storm and all-clear.
+* **Alerts** by plain-text email on warning, storm and all-clear, and when the counters stay full and the radar cannot judge the traffic.
 * **Good-bot verification.** DuckDuckBot is verified against its published address list. Googlebot, Bingbot, Applebot and Yandex are verified by reverse DNS plus forward confirmation once you switch on the Search bot check; until then their claims are counted as not checked and never banned. A user agent alone proves nothing.
 * **The real visitor address behind a proxy.** A forwarding header is believed only when the request arrived through Cloudflare, a local proxy or a proxy you declare. A spoofed `X-Forwarded-For` from an ordinary client is ignored.
 * **Radar screen** with the current state, the last 24 hours per minute, top classes, top keys, bot claims and the storm timeline, plus a dashboard widget.
@@ -102,7 +102,7 @@ Yes. Cloudflare is recognized by its published address ranges. Another proxy has
 
 = Does it need an object cache? =
 
-No, but a persistent object cache (Redis, Memcached) or APCu is strongly recommended. Without one the counters fall back to transients in the database, and the Radar screen warns about it. The fallback holds 2,000 entries a minute; a busier minute is shown as incomplete and is not used for the baseline or the state, and once the fallback is full a count of missing pages or probes reached in it bans no address. A swarm that fills the fallback in every minute therefore raises no warning or storm alert on such a site.
+No, but a persistent object cache (Redis, Memcached) or APCu is strongly recommended. Without one the counters fall back to transients in the database, and the Radar screen warns about it. The fallback holds 2,000 entries a minute; a busier minute is shown as incomplete and is not used for the baseline or the state, and once the fallback is full a count of missing pages or probes reached in it bans no address. A swarm that fills the fallback in every minute therefore raises no warning or storm alert on such a site. After five such minutes in a row the storm alert recipients get one mail that says the radar cannot judge the traffic, at most one an hour.
 
 = Why does the Radar tab say it could not tell whether my pages are cached? =
 
@@ -139,6 +139,7 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 
 = 0.8.2 =
 * Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state and raises no warning or storm alert, and from the moment the fallback is full a count of missing pages or probes reached in that minute bans no address. While the latest minutes are incomplete, the state card says from which minute the state was last judged.
+* When five minutes in a row are incomplete, there is an entry in the timeline and one mail that the radar cannot judge the traffic. At most one such mail an hour, to the same recipients as the storm alerts and only while storm alerts are on. If WP cron runs late and the interruption is over by then, there is only the entry.
 * Alert mails: the share of requests on the busiest sensitive endpoint class is the real figure. It always read 0%.
 * Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17.
 * The sentences printed by the WP-CLI commands ingest, replay and source can be translated, and so can the tooltips of the Radar chart. State names and status words inside the WP-CLI sentences stay in English.

@@ -1206,11 +1206,11 @@ class BotStormRadar_Admin {
 		}
 		echo '<table class="widefat striped bsr-table"><thead><tr><th>' . esc_html__( 'When', 'bot-storm-radar' ) . '</th><th>' . esc_html__( 'Transition', 'bot-storm-radar' ) . '</th><th>' . esc_html__( 'Why', 'bot-storm-radar' ) . '</th></tr></thead><tbody>';
 		foreach ( $log as $t ) {
-			if ( ! empty( $t['burst'] ) ) {
+			if ( ! empty( $t['burst'] ) || ! empty( $t['overflow'] ) ) {
 				printf(
 					'<tr><td class="bsr-nowrap">%s</td><td class="bsr-nowrap"><span class="bsr-pill bsr-pill-burst">%s</span></td><td>%s</td></tr>',
 					esc_html( wp_date( 'Y-m-d H:i', (int) $t['at'] ) ),
-					esc_html__( '5xx burst', 'bot-storm-radar' ),
+					empty( $t['overflow'] ) ? esc_html__( '5xx burst', 'bot-storm-radar' ) : esc_html__( 'Counters full', 'bot-storm-radar' ),
 					esc_html( (string) $t['explanation'] )
 				);
 				continue;

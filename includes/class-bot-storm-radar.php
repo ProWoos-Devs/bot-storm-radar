@@ -75,6 +75,7 @@ class Bot_Storm_Radar {
 		require_once $dir . 'class-botstormradar-actions-log.php';
 		require_once $dir . 'class-botstormradar-storm.php';
 		require_once $dir . 'class-botstormradar-error-burst.php';
+		require_once $dir . 'class-botstormradar-overflow.php';
 		require_once $dir . 'class-botstormradar-tick.php';
 		require_once $dir . 'class-botstormradar-cache-check.php';
 		require_once $dir . 'class-botstormradar-cache-sampler.php';

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.8.2] - 2026-12-20
 
+### Added
+- One mail when the database fallback stays full and the radar cannot judge the traffic: five incomplete minutes in a row open an episode, five complete ones in a row end it. Each episode gets one timeline entry, with the storm state unchanged, and one mail. At most one mail an hour goes out; an episode that opens within that hour is mailed when the hour is over, if it still runs. An episode that is over by the time a late tick sees it gets its entry only. Same recipients as the storm alerts, and only while storm alerts are on. No new setting, and no change to the score, the state, the baseline or the bans (#155).
+
 ### Fixed
 - Counters on the database fallback: a minute with more addresses than the fallback can hold (2,000 entries) is no longer misread. Until now every request from an address that did not fit counted as a new single-hit address, which could lift a busy minute into a warning. Such an address is now left uncounted, the totals per minute are always kept, and the minute is marked incomplete on the Radar, in the timeline and in its explanation. While the latest minutes are incomplete, the state card says from which minute the state was last judged. An incomplete minute is left out of the baseline and changes no state, so it raises no warning or storm alert, and from the moment the fallback is full a page-404 or probe count reached in such a minute bans no address, and its probes are not added to those of the following minutes. Sites with a persistent object cache or APCu are not affected (#153).
 - Alert mails: the share of requests on the busiest sensitive endpoint class is the real figure. It always read 0%.

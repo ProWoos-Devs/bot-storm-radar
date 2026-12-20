@@ -80,7 +80,7 @@ wp bot-storm-radar telemetry delete   # also has the receiver delete what it sto
 
 - WordPress 6.0+
 - PHP 7.4+
-- A persistent object cache or APCu is strongly recommended. Without one, counters fall back to transients in the database.
+- A persistent object cache or APCu is strongly recommended. Without one, counters fall back to transients in the database, which hold 2,000 entries a minute. A busier minute is marked incomplete and decides nothing; after five in a row you get one mail, at most one an hour.
 
 ## Installation
 

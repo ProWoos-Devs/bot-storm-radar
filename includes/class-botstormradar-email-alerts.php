@@ -144,6 +144,35 @@ class BotStormRadar_Email_Alerts {
 	}
 
 	/**
+	 * One mail when the counter store stays full and the radar cannot judge the traffic (BotStormRadar_Overflow). The storm state is unchanged, so this is not a transition mail.
+	 *
+	 * @param array $s State of the episode, as BotStormRadar_Overflow::get_state() returns it.
+	 * @return bool
+	 */
+	public static function send_overflow( array $s ) {
+		$addresses = BotStormRadar_Sources::alert_recipients( BotStormRadar_Sources::SITE );
+		if ( empty( $addresses ) ) {
+			return false;
+		}
+		$subject = sprintf( '[%s — Bot Storm Radar] %s', get_bloginfo( 'name' ), __( 'Traffic monitoring interrupted', 'bot-storm-radar' ) );
+		$since   = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $s['started_minute'] * 60 );
+		$body    = array();
+		/* translators: 1: number of minutes, 2: date and time */
+		$body[] = sprintf( __( 'Bot Storm Radar could not assess the traffic reliably in %1$d minutes since %2$s, because its database counters reached capacity.', 'bot-storm-radar' ), (int) $s['minutes'], $since );
+		$body[] = '';
+		/* translators: %s: number of requests */
+		$body[] = sprintf( __( 'In those minutes the site recorded %s requests.', 'bot-storm-radar' ), number_format_i18n( (int) $s['requests'] ) );
+		$body[] = '';
+		$body[] = __( 'This may mean unusually heavy traffic. The radar cannot tell whether a bot storm is running, and it sends no warning or storm alert for such minutes.', 'bot-storm-radar' );
+		$body[] = '';
+		$body[] = __( 'If this happens regularly, consider a persistent object cache (Redis or Memcached) or APCu. The counters then have no such limit.', 'bot-storm-radar' );
+		$body[] = '';
+		/* translators: %s: URL of the Radar tab */
+		$body[] = sprintf( __( 'Radar: %s', 'bot-storm-radar' ), admin_url( 'admin.php?page=bot-storm-radar' ) );
+		return self::deliver( $addresses, $subject, $body );
+	}
+
+	/**
 	 * One mail when more than BotStormRadar_Trips::DIGEST_COUNT addresses were banned
 	 * within an hour (never one mail per trip).
 	 *
