@@ -3,7 +3,7 @@ Contributors: rafaelminuesa, alkesh7
 Tags: security, bots, firewall, monitoring, bot protection
 Requires at least: 6.0
 Tested up to: 7.2
-Stable tag: 0.8.1
+Stable tag: 0.8.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -102,7 +102,7 @@ Yes. Cloudflare is recognized by its published address ranges. Another proxy has
 
 = Does it need an object cache? =
 
-No, but a persistent object cache (Redis, Memcached) or APCu is strongly recommended. Without one the counters fall back to transients in the database, and the Radar screen warns about it.
+No, but a persistent object cache (Redis, Memcached) or APCu is strongly recommended. Without one the counters fall back to transients in the database, and the Radar screen warns about it. The fallback holds 2,000 entries a minute; a busier minute is shown as incomplete and is not used for the baseline, the state or bans.
 
 = Why does the Radar tab say it could not tell whether my pages are cached? =
 
@@ -136,6 +136,12 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 6. The dashboard widget.
 
 == Changelog ==
+
+= 0.8.2 =
+* Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state, sends no alert and bans no address. The state card says from which minute the state was last judged.
+* Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17.
+* WP-CLI messages and three sentences that were built from parts can be translated.
+* Code quality, with no change in behavior: escaped table names, docblocks and the WordPress coding standards layout. Contributed by Alkesh Miyani.
 
 = 0.8.1 =
 * Usage reports: a report covers only the time after your yes. The first report no longer counts the day before it, and a storm that began before it is not reported.
@@ -187,6 +193,9 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 The full history is in [CHANGELOG.md](https://github.com/ProWoos-Devs/bot-storm-radar/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 0.8.2 =
+Sites without an object cache or APCu no longer get a false warning from a very busy minute. Nothing changes for other sites.
 
 = 0.8.1 =
 Usage reports stay opt-in; a report now covers only the time after your yes.
