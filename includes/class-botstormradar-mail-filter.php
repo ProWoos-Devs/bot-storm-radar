@@ -131,7 +131,9 @@ class BotStormRadar_Mail_Filter {
 			if ( $direct && 'pending' === $s['levels'][ $level ]['status'] && empty( $s['levels'][ $level ]['direct'] ) ) {
 				$s['levels'][ $level ]['status'] = $accepted ? 'sent' : 'failed';
 				$d                               = BotStormRadar_Email_Alerts::last_delivery();
-				if ( $accepted ) {
+				if ( ! $accepted && ! BotStormRadar_Sources::alert_recipients( BotStormRadar_Sources::SITE ) ) {
+					$text = self::level_text( $level, 'nobody' );
+				} elseif ( $accepted ) {
 					/* translators: 1: number of recipients that accepted the mail, 2: number that failed */
 					$text = sprintf( self::level_text( $level, 'released_now' ), $d['accepted'], $d['failed'] );
 				} else {
@@ -244,7 +246,7 @@ class BotStormRadar_Mail_Filter {
 			$st = $s['levels'][ $level ]['status'] ?? '';
 			// A warning set aside for a held storm mail keeps its minute too,
 			// in case storm emails are switched off before that mail goes out.
-			$aside = 'superseded' === $st && empty( $s['levels'][ $level ]['direct'] );
+			$aside = 'superseded' === $st;
 			if ( ( 'pending' === $st || $aside ) && null === $s['levels'][ $level ]['q'] ) {
 				$s['levels'][ $level ]['q'] = array(
 					'minute'      => (int) ( $row['m'] ?? 0 ),
@@ -297,14 +299,15 @@ class BotStormRadar_Mail_Filter {
 				continue;
 			}
 			// The owner may have switched this type of alert off since it was held.
-			if ( ! $direct && ! BotStormRadar_Helpers::opt( 'alert_on_' . $level, 1 ) ) {
+			// The trial follows the switches as the filter would.
+			if ( ! BotStormRadar_Helpers::opt( 'alert_on_' . $level, 1 ) ) {
 				$s['levels'][ $level ]['status'] = 'dropped';
-				self::note( $level, null !== $q ? (int) $q['minute'] : (int) $l['ctx']['minute'], self::level_text( $level, 'switched_off' ), null, false );
+				self::note( $level, null !== $q ? (int) $q['minute'] : (int) $l['ctx']['minute'], self::level_text( $level, $direct ? 'trial_switched_off' : 'switched_off' ), null, $direct );
 				// A warning set aside for this storm mail is due again.
 				$w = $s['levels']['warning'] ?? null;
-				if ( 'storm' === $level && is_array( $w ) && 'superseded' === $w['status'] && empty( $w['direct'] ) ) {
+				if ( 'storm' === $level && is_array( $w ) && 'superseded' === $w['status'] && ! empty( $w['direct'] ) === $direct ) {
 					$s['levels']['warning']['status'] = 'pending';
-					self::note( 'warning', (int) $w['ctx']['minute'], self::level_text( 'warning', 'held_again' ), null, false );
+					self::note( 'warning', (int) $w['ctx']['minute'], self::level_text( 'warning', $direct ? 'trial_held_again' : 'held_again' ), null, $direct );
 				}
 				continue;
 			}
@@ -482,6 +485,10 @@ class BotStormRadar_Mail_Filter {
 			case 'released':
 				/* translators: 1: recipients that accepted the mail, 2: recipients that failed */
 				return $storm ? __( 'Storm mail sent after the mail filter was switched off: %1$d accepted, %2$d failed.', 'bot-storm-radar' ) : __( 'Warning mail sent after the mail filter was switched off: %1$d accepted, %2$d failed.', 'bot-storm-radar' );
+			case 'trial_switched_off':
+				return $storm ? __( 'Mail filter trial: no storm mail, storm emails were switched off.', 'bot-storm-radar' ) : __( 'Mail filter trial: no warning mail, warning emails were switched off.', 'bot-storm-radar' );
+			case 'trial_held_again':
+				return __( 'Mail filter trial: the warning mail is due again, storm emails were switched off.', 'bot-storm-radar' );
 			case 'switched_off':
 				return $storm ? __( 'Storm mail not sent: storm emails were switched off.', 'bot-storm-radar' ) : __( 'Warning mail not sent: warning emails were switched off.', 'bot-storm-radar' );
 			case 'released_now':
