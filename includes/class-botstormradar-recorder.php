@@ -169,6 +169,11 @@ class BotStormRadar_Recorder {
 		if ( $n !== $count ) {
 			return '';
 		}
+		// The counter store ran full in this minute: the minute is incomplete
+		// and bans nobody, from the moment that is known.
+		if ( BotStormRadar_Counters::minute_full( $minute ) ) {
+			return '';
+		}
 		BotStormRadar_Counters::flush();
 		$ev = array(
 			'by'         => 'radar',

@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- Counters on the database fallback: a minute with more addresses than the fallback can hold (2,000 entries) is no longer misread. Until now every request from an address that did not fit counted as a new single-hit address, which could lift a busy minute into a warning. Such an address is now left uncounted, the totals per minute are always kept, and the minute is marked incomplete on the Radar, in the timeline and in its explanation. An incomplete minute is left out of the baseline and changes no state, so it sends no alert. Sites with a persistent object cache or APCu are not affected (#153).
+- Counters on the database fallback: a minute with more addresses than the fallback can hold (2,000 entries) is no longer misread. Until now every request from an address that did not fit counted as a new single-hit address, which could lift a busy minute into a warning. Such an address is now left uncounted, the totals per minute are always kept, and the minute is marked incomplete on the Radar, in the timeline and in its explanation. An incomplete minute is left out of the baseline and changes no state, so it sends no alert, and from the moment the fallback is full it bans no address: a page-404 or probe count reached in such a minute does not trip, and its probes are not added to those of the following minutes. Sites with a persistent object cache or APCu are not affected (#153).
 - Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17 (#146).
 - GitHub build: only users who can update plugins may clear the updater's release cache (#124).
 
