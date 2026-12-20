@@ -286,7 +286,7 @@ class BotStormRadar_Metrics {
 	/**
 	 * Shannon entropy over counts, normalized to 0..1 by log(n).
 	 *
-	 * @param array $counts Counts per class.
+	 * @param array $counts Counts to compare, such as requests per user-agent string.
 	 * @return float
 	 */
 	public static function normalized_entropy( array $counts ) {

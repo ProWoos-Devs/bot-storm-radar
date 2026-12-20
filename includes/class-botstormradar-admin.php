@@ -279,7 +279,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Validate the submitted settings, clamp numbers to their ranges and keep what was not submitted.
+	 * Validate the submitted settings form and clamp numbers to their ranges. A checkbox that is missing counts as off, as in any form post.
 	 *
 	 * @param array $input Submitted settings.
 	 * @return array

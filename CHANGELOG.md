@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub build: only users who can update plugins may clear the updater's release cache (#124, thanks to Alkesh Miyani).
 
 ### Changed
-- The sentences printed by the WP-CLI commands `ingest`, `replay` and `source`, and the sentences that were built from parts, can be translated; state names and status words inside them stay in English (#126).
+- The sentences printed by the WP-CLI commands `ingest`, `replay` and `source` can be translated, and so can the tooltips of the Radar chart; state names and status words inside the WP-CLI sentences stay in English (#126).
 - Table names are escaped where a scanner cannot see that they are safe, and the code-level coding standards findings are fixed (#125, #127).
 - Docblocks for classes, methods and properties (#128).
 - Development: `phpcs.xml.dist` with the WordPress standard for PHP 7.4 and WordPress 6.0, and the layout it fixes by itself applied to the code; no change in behavior (#129). The file stays out of the release zips (#148).

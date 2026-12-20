@@ -138,7 +138,7 @@ class BotStormRadar_Baseline {
 	}
 
 	/**
-	 * Summarize the learned days into medians and a 90th percentile.
+	 * Summarize the learned days: the median of each daily figure.
 	 *
 	 * @param array $days Daily summaries, keyed by UTC date.
 	 * @return array

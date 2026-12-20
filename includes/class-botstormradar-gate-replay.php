@@ -38,7 +38,7 @@ class BotStormRadar_Gate_Replay {
 	 * Replay the logs through the gate and the trips and return what would have happened.
 	 *
 	 * @param string[] $files Log files to replay.
-	 * @param array    $opts  root, home, verify_bots, list.
+	 * @param array    $opts  root, home, verify_bots.
 	 * @return array Summary.
 	 */
 	public static function run( array $files, array $opts = array() ) {

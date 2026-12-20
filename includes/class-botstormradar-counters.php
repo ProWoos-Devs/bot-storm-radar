@@ -59,7 +59,7 @@ class BotStormRadar_Counters {
 	/**
 	 * The backend in use.
 	 *
-	 * @var string|null object_cache | apcu | transient
+	 * @var string|null object_cache | apcu | transient | memory
 	 */
 	private static $backend = null;
 

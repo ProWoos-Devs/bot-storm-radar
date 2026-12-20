@@ -43,7 +43,7 @@
 defined( 'BOTSTORMRADAR_GATE' ) || defined( 'ABSPATH' ) || exit;
 
 /**
- * Probe classes: the requests only scanners make, recognized from the path alone.
+ * Probe classes: the requests only scanners make, recognized from the path, and for a missing .php file also from the disk.
  */
 class BotStormRadar_Probe {
 
@@ -136,7 +136,7 @@ class BotStormRadar_Probe {
 	}
 
 	/**
-	 * Owner patterns (one per line, `*` wildcard) as anchored regular expressions for the state file.
+	 * Owner patterns (one per line, `*` wildcard) as anchored regular expressions for the gate's rules.
 	 *
 	 * @param string|array $lines Patterns as text, one per line, or as an array.
 	 * @return string[]

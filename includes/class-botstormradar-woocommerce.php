@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Request classes for WooCommerce checkout and cart requests.
+ * Request classes for WooCommerce checkout, cart and wc-ajax requests.
  */
 class BotStormRadar_WooCommerce {
 
@@ -36,7 +36,7 @@ class BotStormRadar_WooCommerce {
 	}
 
 	/**
-	 * Name WooCommerce checkout and cart requests as request classes of their own.
+	 * Name WooCommerce checkout, cart and wc-ajax requests as request classes of their own.
 	 *
 	 * @param array  $result Class and detail resolved so far.
 	 * @param string $path   Request path.

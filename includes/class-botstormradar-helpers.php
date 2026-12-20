@@ -141,7 +141,7 @@ class BotStormRadar_Helpers {
 	}
 
 	/**
-	 * Short stable hash for user agents and session ids (never reversible, never stored with the original).
+	 * Short stable hash, used as a counter key for user agents and session ids. A session id is never stored in the clear; a sample of the user agent is kept for the Radar.
 	 *
 	 * @param string $s String to hash.
 	 * @return string 16 hex chars.
