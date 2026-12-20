@@ -11,6 +11,9 @@
  * - It gets one mail, at most one per MAIL_GAP seconds over all episodes. An
  *   episode that opens inside the gap is mailed once the gap is over, if it
  *   is still open and the minute is incomplete.
+ * - A late tick works off several minutes at once. Only the latest of them
+ *   can send the mail, so an interruption that has cleared by then is in the
+ *   timeline only and leaves the hour to the next one.
  *
  * Nothing else changes: not the score, the state, the baseline or the bans.
  *
@@ -56,11 +59,12 @@ class BotStormRadar_Overflow {
 	/**
 	 * Feed one finished minute of the site, in order.
 	 *
-	 * @param array    $row Minute row.
-	 * @param int|null $now Unix timestamp; the current time when omitted.
+	 * @param array    $row    Minute row.
+	 * @param int|null $now    Unix timestamp; the current time when omitted.
+	 * @param bool     $latest Whether this is the latest finished minute, the only one that can send the mail.
 	 * @return string '' | opened | mailed | opened+mailed | ended
 	 */
-	public static function observe( array $row, $now = null ) {
+	public static function observe( array $row, $now = null, $latest = true ) {
 		$now    = null === $now ? time() : (int) $now;
 		$minute = (int) ( $row['m'] ?? 0 );
 		$full   = ! empty( $row['incomplete'] );
@@ -109,8 +113,9 @@ class BotStormRadar_Overflow {
 			BotStormRadar_Storage::add_transition( self::context( $row, $s, $now ) );
 			$done[] = 'opened';
 		}
-		$due = $s['active'] && ! $s['mailed'] && $now - (int) $s['last_mail'] >= self::MAIL_GAP;
-		if ( $due && BotStormRadar_Helpers::opt( 'alert_on_storm', 1 ) ) {
+		$due = $latest && $s['active'] && ! $s['mailed'] && $now - (int) $s['last_mail'] >= self::MAIL_GAP;
+		// Without a recipient nothing can go out, so nothing is marked as sent.
+		if ( $due && BotStormRadar_Helpers::opt( 'alert_on_storm', 1 ) && BotStormRadar_Sources::alert_recipients( BotStormRadar_Sources::SITE ) ) {
 			$s['mailed']    = true;
 			$s['last_mail'] = $now;
 			$done[]         = 'mailed';
