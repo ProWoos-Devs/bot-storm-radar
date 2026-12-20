@@ -2,7 +2,7 @@
 
 ![Bot Storm Radar](assets/banner-1544x500.png)
 
-[![Version](https://img.shields.io/badge/Version-0.8.2-red.svg)](https://github.com/ProWoos-Devs/bot-storm-radar/releases)
+[![Version](https://img.shields.io/badge/Version-0.9.0-red.svg)](https://github.com/ProWoos-Devs/bot-storm-radar/releases)
 [![WordPress](https://img.shields.io/badge/WordPress-6.0+-blue.svg)](https://wordpress.org/)
 [![PHP Version](https://img.shields.io/badge/PHP-7.4+-purple.svg)](https://php.net/)
 [![License: GPL v2](https://img.shields.io/badge/License-GPL%20v2-green.svg)](https://www.gnu.org/licenses/gpl-2.0.html)
@@ -11,7 +11,7 @@
 
 Since 0.2 it also protects. A gate that runs before WordPress refuses requests for files only scanners ask for (`.env`, `.git`, backups, other applications' admin pages), and a single address that keeps probing or asking for missing pages can be banned for a while. Address bans start in observe mode: they are listed, nobody is refused, until you switch them on.
 
-> **Current Version: 0.8.2** | **Released: December 20, 2026**
+> **Current Version: 0.9.0** | **Released: December 20, 2026**
 
 ## Why
 
@@ -29,7 +29,7 @@ The radar observes and reports; swarms are never blocked by it. On a quiet site 
 - **Learned baseline** over the first seven days: median distinct addresses per minute and the normal asset ratio, shown beside each threshold.
 - **Good-bot verification.** DuckDuckBot is verified against its published address list. Googlebot, Bingbot, Applebot and Yandex are verified by reverse DNS plus forward confirmation once the **Search bot check** setting is on (off by default; off, their claims count as not checked and are never banned). Verdicts are cached per address for a day. A user agent alone proves nothing; the dashboard labels claims as verified, fake, pending or not checked.
 - **Storm states** calm, warning, storm, cooling, with the real transitions and hold times. Every transition is logged with the metrics that caused it and an explanation in words.
-- **Alerts** by plain-text email on warning, storm, and all-clear.
+- **Alerts** by plain-text email on warning, storm, and all-clear. An optional filter, off by default, keeps warning and storm emails for heavy traffic or performance problems.
 - **Trusted-proxy address resolution.** A forwarding header is believed only when the request arrived through a known proxy: Cloudflare (ranges fetched daily, bundled fallback), a local proxy (private, link-local or loopback peer address), or a proxy you declare. Spoofed `X-Forwarded-For` from an ordinary client is ignored. An undeclared public proxy is detected and can be trusted with one click.
 - **Radar screen** with the current state, the last 24 hours per minute, top classes, top keys, bot claims, and the storm timeline. Dashboard widget with the state and the last storm.
 
