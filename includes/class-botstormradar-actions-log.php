@@ -47,13 +47,17 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	 * @param array  $ctx
 	 */
 	private function alert( $level, array $ctx ) {
-		if ( BotStormRadar_Mail_Filter::covers( $ctx ) ) {
-			BotStormRadar_Mail_Filter::hold( $level, $ctx );
-			if ( BotStormRadar_Mail_Filter::enabled() ) {
-				return;
-			}
+		if ( ! BotStormRadar_Mail_Filter::covers( $ctx ) ) {
+			BotStormRadar_Email_Alerts::send_transition( $ctx );
+			return;
 		}
+		if ( BotStormRadar_Mail_Filter::enabled() ) {
+			BotStormRadar_Mail_Filter::hold( $level, $ctx );
+			return;
+		}
+		// Sent at once, as without the filter; the filter only keeps the trial.
 		BotStormRadar_Email_Alerts::send_transition( $ctx );
+		BotStormRadar_Mail_Filter::hold( $level, $ctx, true, BotStormRadar_Email_Alerts::last_delivery()['accepted'] > 0 );
 	}
 
 	public function on_cooling( array $ctx ) {

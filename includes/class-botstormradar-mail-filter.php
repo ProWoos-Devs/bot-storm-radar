@@ -55,6 +55,7 @@ class BotStormRadar_Mail_Filter {
 			'ep'       => (int) ( $s['ep'] ?? 0 ),
 			'levels'   => is_array( $s['levels'] ?? null ) ? $s['levels'] : array(),
 			'accepted' => ! empty( $s['accepted'] ),
+			'would'    => ! empty( $s['would'] ),
 		);
 	}
 
@@ -62,7 +63,7 @@ class BotStormRadar_Mail_Filter {
 	 * @param array $s
 	 */
 	private static function save( array $s ) {
-		if ( 0 === $s['ep'] && empty( $s['levels'] ) && ! $s['accepted'] ) {
+		if ( 0 === $s['ep'] && empty( $s['levels'] ) && ! $s['accepted'] && ! $s['would'] ) {
 			delete_option( self::OPTION );
 			return;
 		}
@@ -74,17 +75,23 @@ class BotStormRadar_Mail_Filter {
 	}
 
 	/**
-	 * A warning or storm alert is due: hold it until a minute qualifies.
-	 * A level already held or resolved in this episode is not held again,
-	 * so a return from cooling repeats nothing.
+	 * A warning or storm alert is due. Held until a minute qualifies, or,
+	 * when it already went out at the transition (filter off), only watched
+	 * for the trial. A level already held or resolved in this episode is not
+	 * held again, so a return from cooling repeats nothing.
 	 *
-	 * @param string $level warning|storm.
-	 * @param array  $ctx   Transition context.
+	 * @param string $level    warning|storm.
+	 * @param array  $ctx      Transition context.
+	 * @param bool   $direct   The mail was sent at the transition.
+	 * @param bool   $accepted A recipient accepted that mail.
 	 */
-	public static function hold( $level, array $ctx ) {
+	public static function hold( $level, array $ctx, $direct = false, $accepted = false ) {
 		$s = self::get_state();
 		if ( 0 === $s['ep'] ) {
 			$s['ep'] = (int) $ctx['minute'];
+		}
+		if ( $accepted ) {
+			$s['accepted'] = true;
 		}
 		if ( isset( $s['levels'][ $level ] ) ) {
 			self::save( $s );
@@ -92,13 +99,15 @@ class BotStormRadar_Mail_Filter {
 		}
 		$s['levels'][ $level ] = array(
 			'status' => 'pending',
+			'direct' => (bool) $direct,
 			'ctx'    => self::light( $ctx ),
 			'q'      => null,
 		);
 		// A storm takes priority over a warning still waiting.
 		if ( 'storm' === $level && 'pending' === ( $s['levels']['warning']['status'] ?? '' ) ) {
+			$trial                            = ! empty( $s['levels']['warning']['direct'] );
 			$s['levels']['warning']['status'] = 'superseded';
-			self::note( 'warning', $ctx['minute'], __( 'Warning mail not sent: the storm mail replaces it.', 'bot-storm-radar' ), 'storm' );
+			self::note( 'warning', $ctx['minute'], self::level_text( 'warning', $trial ? 'trial_superseded' : 'superseded' ), 'storm', $trial );
 		}
 		self::save( $s );
 	}
@@ -111,19 +120,21 @@ class BotStormRadar_Mail_Filter {
 	 * @return bool
 	 */
 	public static function allow_calm( array $ctx ) {
-		$s  = self::get_state();
-		$ok = $s['accepted'];
+		$s = self::get_state();
 		if ( ! self::enabled() ) {
 			self::note(
 				'calm',
 				$ctx['minute'],
-				$ok ? __( 'Mail filter trial: the all-clear would have been sent.', 'bot-storm-radar' ) : __( 'Mail filter trial: no all-clear, no mail of this episode would have been sent.', 'bot-storm-radar' ),
-				'calm'
+				$s['would'] ? __( 'Mail filter trial: the all-clear would have been sent.', 'bot-storm-radar' ) : __( 'Mail filter trial: no all-clear, no mail of this episode would have been sent.', 'bot-storm-radar' ),
+				'calm',
+				true
 			);
-		} elseif ( ! $ok ) {
-			self::note( 'calm', $ctx['minute'], __( 'All-clear mail not sent: no warning or storm mail of this episode went out.', 'bot-storm-radar' ), 'calm' );
+			return $s['would'];
 		}
-		return $ok;
+		if ( ! $s['accepted'] ) {
+			self::note( 'calm', $ctx['minute'], __( 'All-clear mail not sent: no warning or storm mail of this episode went out.', 'bot-storm-radar' ), 'calm', false );
+		}
+		return $s['accepted'];
 	}
 
 	/**
@@ -138,19 +149,21 @@ class BotStormRadar_Mail_Filter {
 			if ( 'pending' !== ( $s['levels'][ $level ]['status'] ?? '' ) ) {
 				continue;
 			}
-			$over = null !== $s['levels'][ $level ]['q'];
-			if ( self::enabled() ) {
-				$text = $over ? self::level_text( $level, 'over' ) : self::level_text( $level, 'never' );
-			} else {
+			$over  = null !== $s['levels'][ $level ]['q'];
+			$trial = ! empty( $s['levels'][ $level ]['direct'] );
+			if ( $trial ) {
 				$text = $over ? self::level_text( $level, 'trial_over' ) : self::level_text( $level, 'trial_never' );
+			} else {
+				$text = $over ? self::level_text( $level, 'over' ) : self::level_text( $level, 'never' );
 			}
-			self::note( $level, $ctx['minute'], $text, 'calm' );
+			self::note( $level, $ctx['minute'], $text, 'calm', $trial );
 		}
 		self::save(
 			array(
 				'ep'       => 0,
 				'levels'   => array(),
 				'accepted' => false,
+				'would'    => false,
 			)
 		);
 	}
@@ -194,8 +207,11 @@ class BotStormRadar_Mail_Filter {
 	}
 
 	/**
-	 * End of a tick: send (or, with the filter off, record) the mail of each
-	 * level whose qualifying minute was found. A storm goes before a warning.
+	 * End of a tick, for each level still pending, storm before warning:
+	 *  - sent at its transition (filter off then): record the trial outcome
+	 *    once a minute qualified, never send again;
+	 *  - held, filter on: send once a minute qualified;
+	 *  - held, filter switched off since: send now, as without the filter.
 	 */
 	public static function flush() {
 		$s = self::get_state();
@@ -205,30 +221,37 @@ class BotStormRadar_Mail_Filter {
 		$on = self::enabled();
 		foreach ( self::LEVELS as $level ) {
 			$l = $s['levels'][ $level ] ?? null;
-			if ( ! is_array( $l ) || 'pending' !== $l['status'] || null === $l['q'] ) {
+			if ( ! is_array( $l ) || 'pending' !== $l['status'] ) {
 				continue;
 			}
-			$q   = $l['q'];
-			$hhm = wp_date( 'H:i', (int) $q['minute'] * 60 );
-			if ( ! $on ) {
+			$q      = $l['q'];
+			$direct = ! empty( $l['direct'] );
+			if ( null === $q && ( $direct || $on ) ) {
+				continue;
+			}
+			if ( $direct ) {
 				$s['levels'][ $level ]['status'] = 'sent';
-				$s['accepted']                   = true;
+				$s['would']                      = true;
 				/* translators: 1: time of the minute, 2: why that minute qualified */
-				self::note( $level, $q['minute'], sprintf( self::level_text( $level, 'trial_sent' ), $hhm, $q['why'] ) );
+				self::note( $level, $q['minute'], sprintf( self::level_text( $level, 'trial_sent' ), wp_date( 'H:i', (int) $q['minute'] * 60 ), $q['why'] ), null, true );
 				continue;
 			}
-			$ctx                = $l['ctx'];
-			$ctx['score']       = $q['score'];
-			$ctx['explanation'] = $q['explanation'];
-			$ctx['metrics']     = $q['metrics'];
-			$ctx['held']        = array(
-				'episode_minute' => (int) $s['ep'],
-				'minute'         => (int) $q['minute'],
-				'why'            => (string) $q['why'],
-			);
+			$ctx    = $l['ctx'];
+			$minute = (int) $ctx['minute'];
+			if ( $on ) {
+				$minute             = (int) $q['minute'];
+				$ctx['score']       = $q['score'];
+				$ctx['explanation'] = $q['explanation'];
+				$ctx['metrics']     = $q['metrics'];
+				$ctx['held']        = array(
+					'episode_minute' => (int) $s['ep'],
+					'minute'         => $minute,
+					'why'            => (string) $q['why'],
+				);
+			}
 			if ( ! BotStormRadar_Sources::alert_recipients( BotStormRadar_Sources::SITE ) ) {
 				$s['levels'][ $level ]['status'] = 'failed';
-				self::note( $level, $q['minute'], self::level_text( $level, 'nobody' ) );
+				self::note( $level, $minute, self::level_text( $level, 'nobody' ), null, false );
 				continue;
 			}
 			BotStormRadar_Email_Alerts::send_transition( $ctx );
@@ -236,12 +259,19 @@ class BotStormRadar_Mail_Filter {
 			if ( $d['accepted'] > 0 ) {
 				$s['levels'][ $level ]['status'] = 'sent';
 				$s['accepted']                   = true;
-				/* translators: 1: time of the minute, 2: why that minute qualified, 3: number of recipients that accepted the mail, 4: number that failed */
-				self::note( $level, $q['minute'], sprintf( self::level_text( $level, 'sent' ), $hhm, $q['why'], $d['accepted'], $d['failed'] ) );
+				$s['would']                      = true;
+				if ( $on ) {
+					/* translators: 1: time of the minute, 2: why that minute qualified, 3: number of recipients that accepted the mail, 4: number that failed */
+					$text = sprintf( self::level_text( $level, 'sent' ), wp_date( 'H:i', $minute * 60 ), $q['why'], $d['accepted'], $d['failed'] );
+				} else {
+					/* translators: 1: number of recipients that accepted the mail, 2: number that failed */
+					$text = sprintf( self::level_text( $level, 'released' ), $d['accepted'], $d['failed'] );
+				}
+				self::note( $level, $minute, $text, null, false );
 			} else {
 				$s['levels'][ $level ]['status'] = 'failed';
 				/* translators: %d: number of recipients that failed */
-				self::note( $level, $q['minute'], sprintf( self::level_text( $level, 'failed' ), $d['failed'] ) );
+				self::note( $level, $minute, sprintf( self::level_text( $level, 'failed' ), $d['failed'] ), null, false );
 			}
 		}
 		self::save( $s );
@@ -316,8 +346,9 @@ class BotStormRadar_Mail_Filter {
 	 * @param int         $minute
 	 * @param string      $text
 	 * @param string|null $state State to show; the stored one when null.
+	 * @param bool        $trial What the filter would have done, not what it did.
 	 */
-	private static function note( $level, $minute, $text, $state = null ) {
+	private static function note( $level, $minute, $text, $state = null, $trial = false ) {
 		$state = null === $state ? BotStormRadar_Storm::get_state()['state'] : $state;
 		BotStormRadar_Storage::add_transition(
 			array(
@@ -330,7 +361,7 @@ class BotStormRadar_Mail_Filter {
 				'explanation' => $text,
 				'note'        => 'mail',
 				'mail'        => $level,
-				'trial'       => ! self::enabled(),
+				'trial'       => (bool) $trial,
 			)
 		);
 	}
@@ -360,6 +391,13 @@ class BotStormRadar_Mail_Filter {
 			case 'failed':
 				/* translators: %d: number of recipients that failed */
 				return $storm ? __( 'Storm mail not sent: no recipient accepted it (%d failed).', 'bot-storm-radar' ) : __( 'Warning mail not sent: no recipient accepted it (%d failed).', 'bot-storm-radar' );
+			case 'superseded':
+				return __( 'Warning mail not sent: the storm mail replaces it.', 'bot-storm-radar' );
+			case 'trial_superseded':
+				return __( 'Mail filter trial: no warning mail, the storm mail would have replaced it.', 'bot-storm-radar' );
+			case 'released':
+				/* translators: 1: recipients that accepted the mail, 2: recipients that failed */
+				return $storm ? __( 'Storm mail sent after the mail filter was switched off: %1$d accepted, %2$d failed.', 'bot-storm-radar' ) : __( 'Warning mail sent after the mail filter was switched off: %1$d accepted, %2$d failed.', 'bot-storm-radar' );
 			case 'nobody':
 				return $storm ? __( 'Storm mail not sent: no alert recipients are set.', 'bot-storm-radar' ) : __( 'Warning mail not sent: no alert recipients are set.', 'bot-storm-radar' );
 		}
