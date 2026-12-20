@@ -27,9 +27,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Counters on the backend that fits the site: object cache, APCu, transients or memory.
- */
 class BotStormRadar_Counters {
 
 	const GROUP = 'botstormradar';
@@ -57,22 +54,16 @@ class BotStormRadar_Counters {
 	const ENTITY_PREFIXES = array( 'ip:', 'net:', 'ua:', 'sess:', 'beacon_ip:', 'p404:', 'gprobe:' );
 
 	/**
-	 * The backend in use.
-	 *
 	 * @var string|null object_cache | apcu | transient
 	 */
 	private static $backend = null;
 
 	/**
-	 * Backend forced by tests or by the BOTSTORMRADAR_COUNTER_BACKEND constant.
-	 *
 	 * @var string|null Forced backend (tests, or the BOTSTORMRADAR_COUNTER_BACKEND constant).
 	 */
 	private static $forced = null;
 
 	/**
-	 * Prefix of the keys stored in APCu.
-	 *
 	 * @var string
 	 */
 	private static $apcu_prefix = '';
@@ -83,17 +74,7 @@ class BotStormRadar_Counters {
 	 * @var array
 	 */
 	private static $t_groups = array();
-	/**
-	 * Transient groups changed in this request and waiting to be saved.
-	 *
-	 * @var array<string, bool>
-	 */
 	private static $t_dirty = array();
-	/**
-	 * Whether the shutdown flush of the transient groups is registered.
-	 *
-	 * @var bool
-	 */
 	private static $t_flush_registered = false;
 
 	/**
@@ -102,11 +83,6 @@ class BotStormRadar_Counters {
 	 * @var array
 	 */
 	private static $mem = array();
-	/**
-	 * Expiry times of the in-memory entries, by key.
-	 *
-	 * @var array<string, int>
-	 */
 	private static $mem_exp = array();
 
 	/**
@@ -119,8 +95,6 @@ class BotStormRadar_Counters {
 	// ── Backend selection ───────────────────────────────────────────
 
 	/**
-	 * Return the counter backend in use, choosing one on the first call.
-	 *
 	 * @return string
 	 */
 	public static function backend() {
@@ -147,8 +121,6 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Tell whether APCu is installed and enabled.
-	 *
 	 * @return bool
 	 */
 	public static function apcu_available() {
@@ -158,7 +130,7 @@ class BotStormRadar_Counters {
 	/**
 	 * Force a backend (tests). Pass null to return to detection.
 	 *
-	 * @param string|null $backend Backend name, or null to detect it again.
+	 * @param string|null $backend
 	 */
 	public static function force( $backend ) {
 		self::flush();
@@ -192,8 +164,8 @@ class BotStormRadar_Counters {
 	/**
 	 * Atomic increment; creates the key at $by when absent.
 	 *
-	 * @param string $key Counter key.
-	 * @param int    $ttl Time to live in seconds.
+	 * @param string $key
+	 * @param int    $ttl
 	 * @param int    $by  Step (the gate channel drain adds a minute's count at once).
 	 * @return int The new value (0 on backend failure, or when a full transient bucket could not take a new key).
 	 */
@@ -235,9 +207,7 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Read a counter.
-	 *
-	 * @param string $key Counter key.
+	 * @param string $key
 	 * @return int
 	 */
 	public static function get( $key ) {
@@ -256,9 +226,7 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Read several counters at once.
-	 *
-	 * @param array $keys Counter keys.
+	 * @param array $keys
 	 * @return array key => int
 	 */
 	public static function get_multi( array $keys ) {
@@ -306,9 +274,9 @@ class BotStormRadar_Counters {
 	/**
 	 * Store an arbitrary value (registries, snapshots). Not atomic.
 	 *
-	 * @param string $key   Counter key.
-	 * @param mixed  $value Value to store.
-	 * @param int    $ttl   Time to live in seconds.
+	 * @param string $key
+	 * @param mixed  $value
+	 * @param int    $ttl
 	 * @return bool
 	 */
 	public static function set_value( $key, $value, $ttl = self::TTL_MINUTE ) {
@@ -328,11 +296,9 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Read a stored value from the active counter backend.
-	 *
-	 * @param string $key      Counter key.
-	 * @param mixed  $fallback Value to return when the key is absent or has expired.
-	 * @return mixed The stored value, or the fallback.
+	 * @param string $key
+	 * @param mixed  $fallback
+	 * @return mixed
 	 */
 	public static function get_value( $key, $fallback = null ) {
 		switch ( self::backend() ) {
@@ -351,11 +317,14 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Add only when absent: the lock primitive for the tick and the page cache check. On the transient backend the lock is a row in the plugin's lock table, claimed atomically (see db_claim()); get_value() does not read it, and delete() removes it only for its owner.
+	 * Add only when absent: the lock primitive for the tick and the page
+	 * cache check. On the transient backend the lock is a row in the plugin's
+	 * lock table, claimed atomically (see db_claim()); get_value() does not
+	 * read it, and delete() removes it only for its owner.
 	 *
-	 * @param string $key   Counter key.
-	 * @param mixed  $value Value to store.
-	 * @param int    $ttl   Time to live in seconds.
+	 * @param string $key
+	 * @param mixed  $value
+	 * @param int    $ttl
 	 * @return bool True when this call created the key.
 	 */
 	public static function add_value( $key, $value, $ttl = 120 ) {
@@ -408,8 +377,8 @@ class BotStormRadar_Counters {
 	 * add_option() cannot claim atomically, it reads its cache and then
 	 * inserts with ON DUPLICATE KEY UPDATE.
 	 *
-	 * @param string $key Counter key.
-	 * @param int    $ttl Time to live in seconds.
+	 * @param string $key
+	 * @param int    $ttl
 	 * @return bool
 	 */
 	private static function db_claim( $key, $ttl ) {
@@ -512,9 +481,10 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Release a lock row, only while it still carries this process's token: a lock that expired and was taken by another process stays theirs.
+	 * Release a lock row, only while it still carries this process's token:
+	 * a lock that expired and was taken by another process stays theirs.
 	 *
-	 * @param string $key Counter key.
+	 * @param string $key
 	 */
 	private static function db_release( $key ) {
 		global $wpdb;
@@ -532,9 +502,7 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Return the name of the lock row for a key, at most 64 characters.
-	 *
-	 * @param string $key Counter key.
+	 * @param string $key
 	 * @return string Name of a lock row, at most 64 characters.
 	 */
 	private static function lock_name( $key ) {
@@ -552,9 +520,7 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Delete a counter or a stored value.
-	 *
-	 * @param string $key Counter key.
+	 * @param string $key
 	 */
 	public static function delete( $key ) {
 		switch ( self::backend() ) {
@@ -582,13 +548,15 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Append to a bounded registry (list of distinct entries) stored under a key. Read-modify-write, so entries can be lost under contention; used only for display and for the UA distribution, never for counts.
+	 * Append to a bounded registry (list of distinct entries) stored under a
+	 * key. Read-modify-write, so entries can be lost under contention; used
+	 * only for display and for the UA distribution, never for counts.
 	 *
-	 * @param string $key         Counter key.
-	 * @param string $entry_key   Key of the entry in the registry.
-	 * @param mixed  $entry_value Value of the entry.
-	 * @param int    $cap         Most entries the registry may hold.
-	 * @param int    $ttl         Time to live in seconds.
+	 * @param string $key
+	 * @param string $entry_key
+	 * @param mixed  $entry_value
+	 * @param int    $cap
+	 * @param int    $ttl
 	 * @return bool True when added.
 	 */
 	public static function registry_add( $key, $entry_key, $entry_value, $cap, $ttl = self::TTL_MINUTE ) {
@@ -641,9 +609,7 @@ class BotStormRadar_Counters {
 	// ── Memory backend ──────────────────────────────────────────────
 
 	/**
-	 * Tell whether an in-memory entry exists and has not expired, dropping it when it has.
-	 *
-	 * @param string $key Counter key.
+	 * @param string $key
 	 * @return bool Whether the key exists and has not expired.
 	 */
 	private static function m_live( $key ) {
@@ -660,7 +626,7 @@ class BotStormRadar_Counters {
 	/**
 	 * Drop every memory key starting with a prefix (a finished minute).
 	 *
-	 * @param string $prefix Key prefix.
+	 * @param string $prefix
 	 * @return int Keys removed.
 	 */
 	public static function memory_purge( $prefix ) {
@@ -676,9 +642,10 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Live memory keys starting with a prefix, with their expiry, so a caller can persist them between runs (good-bot verdicts).
+	 * Live memory keys starting with a prefix, with their expiry, so a
+	 * caller can persist them between runs (good-bot verdicts).
 	 *
-	 * @param string $prefix Key prefix.
+	 * @param string $prefix
 	 * @return array key => [ value, expiry ]
 	 */
 	public static function memory_export( $prefix ) {
@@ -695,7 +662,7 @@ class BotStormRadar_Counters {
 	/**
 	 * Load what memory_export() returned; expired entries are skipped.
 	 *
-	 * @param array $entries key => [ value, expiry ].
+	 * @param array $entries key => [ value, expiry ]
 	 */
 	public static function memory_import( array $entries ) {
 		$now = time();
@@ -718,9 +685,7 @@ class BotStormRadar_Counters {
 	// ── Transient backend internals ─────────────────────────────────
 
 	/**
-	 * Return the transient group a key is stored in.
-	 *
-	 * @param string $key Counter key.
+	 * @param string $key
 	 * @return string "m:12345" style group, or "g:<key>" for globals.
 	 */
 	private static function t_group_of( $key ) {
@@ -732,9 +697,7 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Return the transient name of a group.
-	 *
-	 * @param string $group Group name.
+	 * @param string $group
 	 * @return string Transient name (<= 172 chars for the option table).
 	 */
 	private static function t_name( $group ) {
@@ -742,9 +705,7 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Load a transient group once per request and register the shutdown flush.
-	 *
-	 * @param string $group Group name.
+	 * @param string $group
 	 * @return array
 	 */
 	private static function t_load( $group ) {
@@ -761,11 +722,8 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Add to a counter in the transient backend.
-	 *
-	 * @param string $key Counter key.
-	 * @param int    $ttl Time to live in seconds.
-	 * @param int    $by  Amount to add.
+	 * @param string $key
+	 * @param int    $ttl
 	 * @return int
 	 */
 	private static function t_incr( $key, $ttl, $by = 1 ) {
@@ -819,11 +777,9 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Read a value from the transient backend's group for the key.
-	 *
-	 * @param string $key      Counter key.
-	 * @param mixed  $fallback Value to return when the key is absent.
-	 * @return mixed The stored value, or the fallback.
+	 * @param string $key
+	 * @param mixed  $fallback
+	 * @return mixed
 	 */
 	private static function t_get( $key, $fallback ) {
 		$g    = self::t_group_of( $key );
@@ -835,11 +791,9 @@ class BotStormRadar_Counters {
 	}
 
 	/**
-	 * Store a value in the transient backend.
-	 *
-	 * @param string $key   Counter key.
-	 * @param mixed  $value Value to store.
-	 * @param int    $ttl   Time to live in seconds.
+	 * @param string $key
+	 * @param mixed  $value
+	 * @param int    $ttl
 	 */
 	private static function t_set( $key, $value, $ttl ) {
 		$g = self::t_group_of( $key );

@@ -11,14 +11,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Request classes for WooCommerce checkout and cart requests.
- */
 class BotStormRadar_WooCommerce {
 
-	/**
-	 * Register the request class filter, when WooCommerce is active.
-	 */
 	public static function init() {
 		if ( ! class_exists( 'WooCommerce' ) ) {
 			return;
@@ -27,8 +21,6 @@ class BotStormRadar_WooCommerce {
 	}
 
 	/**
-	 * Tell whether WooCommerce is active.
-	 *
 	 * @return bool
 	 */
 	public static function active() {
@@ -36,12 +28,10 @@ class BotStormRadar_WooCommerce {
 	}
 
 	/**
-	 * Name WooCommerce checkout and cart requests as request classes of their own.
-	 *
-	 * @param array  $result Class and detail resolved so far.
-	 * @param string $path   Request path.
-	 * @param array  $query  Query arguments of the request.
-	 * @return array The class and detail for the request.
+	 * @param array  $result
+	 * @param string $path
+	 * @param array  $query
+	 * @return array
 	 */
 	public static function classify( $result, $path, $query ) {
 		if ( isset( $query['wc-ajax'] ) ) {

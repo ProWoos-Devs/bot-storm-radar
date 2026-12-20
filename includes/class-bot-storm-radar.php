@@ -9,24 +9,17 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Main plugin class: loads the modules, registers the hooks and handles activation and deactivation.
- */
 class Bot_Storm_Radar {
 
 	const OPTION_KEY     = 'botstormradar_options';
 	const VERSION_OPTION = 'botstormradar_version';
 
 	/**
-	 * The single instance of the plugin.
-	 *
 	 * @var Bot_Storm_Radar|null
 	 */
 	private static $instance = null;
 
 	/**
-	 * Return the single instance of the plugin, creating it on first use.
-	 *
 	 * @return Bot_Storm_Radar
 	 */
 	public static function get_instance() {
@@ -36,9 +29,6 @@ class Bot_Storm_Radar {
 		return self::$instance;
 	}
 
-	/**
-	 * Load the modules, answer the beacon request if this is one, and register the hooks.
-	 */
 	private function __construct() {
 		$this->load_dependencies();
 		// The beacon answers before anything else loads (see BotStormRadar_Beacon).
@@ -46,9 +36,6 @@ class Bot_Storm_Radar {
 		$this->init_hooks();
 	}
 
-	/**
-	 * Load the modules this build and this request need.
-	 */
 	private function load_dependencies() {
 		$dir = BOTSTORMRADAR_PLUGIN_DIR . 'includes/';
 		require_once $dir . 'class-botstormradar-ip-resolver.php';
@@ -112,9 +99,6 @@ class Bot_Storm_Radar {
 		}
 	}
 
-	/**
-	 * Register the plugin's own hooks: loading, cron schedule, activation and deactivation.
-	 */
 	private function init_hooks() {
 		add_action( 'plugins_loaded', array( $this, 'on_plugins_loaded' ) );
 		add_action( 'init', array( $this, 'init' ) );
@@ -170,9 +154,6 @@ class Bot_Storm_Radar {
 		remove_action( BotStormRadar_Client_IP::CRON_HOOK, array( 'BotStormRadar_Good_Bots', 'refresh_ip_lists' ), 20 );
 	}
 
-	/**
-	 * Start the modules that run on every request and, in wp-admin, the admin screens.
-	 */
 	public function init() {
 		// github-build-only:start
 		// Builds installed from GitHub get no language packs from wordpress.org.
@@ -193,7 +174,7 @@ class Bot_Storm_Radar {
 	/**
 	 * One-minute schedule for the metrics tick and a daily one for list refreshes.
 	 *
-	 * @param array $schedules Registered cron schedules.
+	 * @param array $schedules
 	 * @return array
 	 */
 	public function cron_schedules( $schedules ) {
@@ -206,9 +187,6 @@ class Bot_Storm_Radar {
 		return $schedules;
 	}
 
-	/**
-	 * Set the plugin up on activation: defaults, initial state, tables and the per-minute tick.
-	 */
 	public function activate() {
 		if ( ! BotStormRadar_Migration::prefix() ) {
 			return; // Another process is moving the stored names; the next load finishes the upgrade.
@@ -237,9 +215,6 @@ class Bot_Storm_Radar {
 		// github-build-only:end.
 	}
 
-	/**
-	 * Undo what the plugin scheduled and installed: the early gate, scheduled events and the tick.
-	 */
 	public function deactivate() {
 		// github-build-only:start
 		// First: the marker stops the gate on the very next request, whatever

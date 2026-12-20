@@ -30,9 +30,10 @@ class BotStormRadar_CLI {
 	 * [--quiet-ok]
 	 * : Print nothing when a run succeeds.
 	 *
-	 * @param array $args  Positional arguments.
-	 * @param array $assoc Named arguments (flags).
 	 * @subcommand ingest
+	 *
+	 * @param array $args
+	 * @param array $assoc
 	 */
 	public function ingest( $args, $assoc ) {
 		$ids = empty( $args ) ? array_keys( BotStormRadar_Log_Source::all() ) : $args;
@@ -58,12 +59,12 @@ class BotStormRadar_CLI {
 				continue;
 			}
 			/* translators: %s: files and what happened to them, such as "access.log rotated" */
-			$files   = empty( $sum['events'] ) ? '' : sprintf( __( ', files: %s', 'bot-storm-radar' ), self::events( $sum['events'] ) );
-			$stopped = empty( $sum['stopped'] ) ? '' : __( ', stopped at the read budget', 'bot-storm-radar' );
+			$files   = empty( $sum['events'] ) ? '' : ' ' . sprintf( __( 'Files: %s.', 'bot-storm-radar' ), self::events( $sum['events'] ) );
+			$stopped = empty( $sum['stopped'] ) ? '' : ' ' . __( 'Stopped at the read budget.', 'bot-storm-radar' );
 			WP_CLI::log(
 				sprintf(
-				/* translators: 1: log source id, 2: run status, 3: minutes stored, 4: log lines read, 5: size read, 6: late lines, 7: unparsed lines, 8: refused requests, 9: optional ", files: ..." part, 10: optional ", stopped at the read budget" part, 11: milliseconds */
-					__( '%1$s: %2$s, %3$d minutes, %4$d lines, %5$s read, %6$d late, %7$d unparsed, %8$d refused%9$s%10$s, %11$d ms.', 'bot-storm-radar' ),
+				/* translators: 1: log source id, 2: run status, 3: minutes stored, 4: log lines read, 5: size read, 6: late lines, 7: unparsed lines, 8: refused requests, 9: milliseconds */
+					__( '%1$s: %2$s, %3$d minutes, %4$d lines, %5$s read, %6$d late, %7$d unparsed, %8$d refused, %9$d ms.', 'bot-storm-radar' ),
 					$id,
 					$sum['status'],
 					(int) ( $sum['minutes'] ?? 0 ),
@@ -72,10 +73,8 @@ class BotStormRadar_CLI {
 					(int) ( $sum['late'] ?? 0 ),
 					(int) ( $sum['bad'] ?? 0 ),
 					(int) ( $sum['refused'] ?? 0 ),
-					$files,
-					$stopped,
 					$ms
-				)
+				) . $files . $stopped
 			);
 		}
 		if ( $failed ) {
@@ -139,9 +138,10 @@ class BotStormRadar_CLI {
 	 * [--csv]
 	 * : Print every minute as CSV (UTC time, score, addresses, requests) instead of the summary. Redirect it to keep it, for example `> replay.csv`.
 	 *
-	 * @param array $args  Positional arguments.
-	 * @param array $assoc Named arguments (flags).
 	 * @subcommand replay
+	 *
+	 * @param array $args
+	 * @param array $assoc
 	 */
 	public function replay( $args, $assoc ) {
 		foreach ( $args as $f ) {
@@ -209,8 +209,8 @@ class BotStormRadar_CLI {
 	/**
 	 * The --gate dry run.
 	 *
-	 * @param array $args  Positional arguments.
-	 * @param array $assoc Named arguments (flags).
+	 * @param array $args
+	 * @param array $assoc
 	 */
 	private function replay_gate( $args, $assoc ) {
 		$t0  = microtime( true );
@@ -258,10 +258,13 @@ class BotStormRadar_CLI {
 		}
 		WP_CLI::log( sprintf( $trips_line, count( $s['trips'] ), $s['trip_addresses'], $s['protected_skip'], count( $s['pending'] ) ) );
 		foreach ( array_slice( $s['trips'], 0, max( 0, (int) ( $assoc['list'] ?? 30 ) ) ) as $t ) {
-			/* translators: %s: the search bot the address claims to be */
-			$claim = '' === $t['claim'] ? '' : sprintf( __( '  claims %s', 'bot-storm-radar' ), $t['claim'] );
-			/* translators: 1: date and time, 2: IP address, 3: reason, 4: time the ban ends, 5: optional "claims ..." part, 6: probed paths */
-			WP_CLI::log( '  ' . sprintf( __( '%1$s UTC  %2$-39s %3$-5s until %4$s%5$s  %6$s', 'bot-storm-radar' ), gmdate( 'Y-m-d H:i:s', $t['at'] ), $t['ip'], $t['reason'], gmdate( 'H:i', $t['until'] ), $claim, implode( ' ', $t['paths'] ) ) );
+			if ( '' === $t['claim'] ) {
+				/* translators: 1: date and time, 2: IP address, 3: reason, 4: time the ban ends, 5: probed paths */
+				WP_CLI::log( '  ' . sprintf( __( '%1$s UTC  %2$-39s %3$-5s until %4$s  %5$s', 'bot-storm-radar' ), gmdate( 'Y-m-d H:i:s', $t['at'] ), $t['ip'], $t['reason'], gmdate( 'H:i', $t['until'] ), implode( ' ', $t['paths'] ) ) );
+			} else {
+				/* translators: 1: date and time, 2: IP address, 3: reason, 4: time the ban ends, 5: the search bot the address claims to be, 6: probed paths */
+				WP_CLI::log( '  ' . sprintf( __( '%1$s UTC  %2$-39s %3$-5s until %4$s  claims %5$s  %6$s', 'bot-storm-radar' ), gmdate( 'Y-m-d H:i:s', $t['at'] ), $t['ip'], $t['reason'], gmdate( 'H:i', $t['until'] ), $t['claim'], implode( ' ', $t['paths'] ) ) );
+			}
 		}
 		foreach ( $s['pending'] as $ip => $claim ) {
 			/* translators: 1: IP address, 2: the search bot the address claims to be */
@@ -272,9 +275,7 @@ class BotStormRadar_CLI {
 	}
 
 	/**
-	 * Join the events of the log files into one short list.
-	 *
-	 * @param array $events path => event.
+	 * @param array $events path => event
 	 * @return string
 	 */
 	private static function events( array $events ) {
@@ -290,7 +291,7 @@ class BotStormRadar_CLI {
  * Define the log sources Bot Storm Radar reads.
  */
 class BotStormRadar_CLI_Source {
- // phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- the two WP-CLI command classes are registered together.
+ // phpcs:ignore Generic.Files.OneObjectStructurePerFile.MultipleFound -- the WP-CLI command classes are registered together.
 
 	/**
 	 * Add or update a log source.
@@ -326,8 +327,8 @@ class BotStormRadar_CLI_Source {
 	 *
 	 *     wp bot-storm-radar source add wiki --profile=mediawiki --label="Wiki" --logs=/var/log/nginx/wiki_access.log,/var/log/nginx/wiki-en_access.log
 	 *
-	 * @param array $args  Positional arguments.
-	 * @param array $assoc Named arguments (flags).
+	 * @param array $args
+	 * @param array $assoc
 	 */
 	public function add( $args, $assoc ) {
 		$id = (string) $args[0];
@@ -386,9 +387,10 @@ class BotStormRadar_CLI_Source {
 	/**
 	 * List log sources.
 	 *
-	 * @param array $args  Positional arguments.
-	 * @param array $assoc Named arguments (flags).
 	 * @subcommand list
+	 *
+	 * @param array $args
+	 * @param array $assoc
 	 */
 	public function list_( $args, $assoc ) {
 		$rows = array();
@@ -402,7 +404,8 @@ class BotStormRadar_CLI_Source {
 				'logs'     => implode( ',', $def['logs'] ),
 				'state'    => $storm['state'],
 				'last_run' => $st['last_run'] ? gmdate( 'Y-m-d H:i:s', $st['last_run'] ) . ' UTC' : __( 'never', 'bot-storm-radar' ),
-				'alert_to' => implode( ', ', BotStormRadar_Sources::alert_recipients( $id ) ) . ( '' === (string) ( $def['alert_to'] ?? '' ) ? ' ' . __( '(site default)', 'bot-storm-radar' ) : '' ),
+				/* translators: %s: list of e-mail addresses */
+				'alert_to' => '' === (string) ( $def['alert_to'] ?? '' ) ? sprintf( __( '%s (site default)', 'bot-storm-radar' ), implode( ', ', BotStormRadar_Sources::alert_recipients( $id ) ) ) : implode( ', ', BotStormRadar_Sources::alert_recipients( $id ) ),
 				'alerts'   => BotStormRadar_Sources::alerts_ready( $id ) ? __( 'on', 'bot-storm-radar' ) : __( 'after the first full day', 'bot-storm-radar' ),
 			);
 		}
@@ -429,7 +432,7 @@ class BotStormRadar_CLI_Source {
 	 *
 	 * @subcommand reset-baseline
 	 *
-	 * @param array $args Positional arguments: the source id.
+	 * @param array $args
 	 */
 	public function reset_baseline( $args ) {
 		$id = (string) $args[0];
@@ -460,8 +463,8 @@ class BotStormRadar_CLI_Source {
 	 * [--purge]
 	 * : Also delete its stored minutes, state, baseline and file positions.
 	 *
-	 * @param array $args  Positional arguments.
-	 * @param array $assoc Named arguments (flags).
+	 * @param array $args
+	 * @param array $assoc
 	 */
 	public function remove( $args, $assoc ) {
 		$id = (string) $args[0];

@@ -1,9 +1,9 @@
 === Bot Storm Radar ===
-Contributors: rafaelminuesa, alkesh7
+Contributors: rafaelminuesa
 Tags: security, bots, firewall, monitoring, bot protection
 Requires at least: 6.0
 Tested up to: 7.2
-Stable tag: 0.8.1
+Stable tag: 0.8.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -102,7 +102,7 @@ Yes. Cloudflare is recognized by its published address ranges. Another proxy has
 
 = Does it need an object cache? =
 
-No, but a persistent object cache (Redis, Memcached) or APCu is strongly recommended. Without one the counters fall back to transients in the database, and the Radar screen warns about it.
+No, but a persistent object cache (Redis, Memcached) or APCu is strongly recommended. Without one the counters fall back to transients in the database, and the Radar screen warns about it. The fallback holds 2,000 entries a minute; a busier minute is shown as incomplete and is not used for the baseline or the state, and once the fallback is full a count of missing pages or probes reached in it bans no address. A swarm that fills the fallback in every minute therefore raises no warning or storm alert on such a site.
 
 = Why does the Radar tab say it could not tell whether my pages are cached? =
 
@@ -136,6 +136,13 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 6. The dashboard widget.
 
 == Changelog ==
+
+= 0.8.2 =
+* Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state and raises no warning or storm alert, and from the moment the fallback is full a count of missing pages or probes reached in that minute bans no address. While the latest minutes are incomplete, the state card says from which minute the state was last judged.
+* Alert mails: the share of requests on the busiest sensitive endpoint class is the real figure. It always read 0%.
+* Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17.
+* The sentences printed by the WP-CLI commands ingest, replay and source can be translated, and so can the tooltips of the Radar chart. State names and status words inside the WP-CLI sentences stay in English.
+* The WordPress coding standards layout in most files, with no change in behavior.
 
 = 0.8.1 =
 * Usage reports: a report covers only the time after your yes. The first report no longer counts the day before it, and a storm that began before it is not reported.
@@ -187,6 +194,9 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 The full history is in [CHANGELOG.md](https://github.com/ProWoos-Devs/bot-storm-radar/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 0.8.2 =
+Sites without an object cache or APCu no longer get a false warning from a very busy minute.
 
 = 0.8.1 =
 Usage reports stay opt-in; a report now covers only the time after your yes.

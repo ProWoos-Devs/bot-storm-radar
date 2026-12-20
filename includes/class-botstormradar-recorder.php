@@ -17,9 +17,6 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Records one classified event per request into the counters, at shutdown.
- */
 class BotStormRadar_Recorder {
 
 	/**
@@ -33,22 +30,15 @@ class BotStormRadar_Recorder {
 	const UA_SAMPLE_LENGTH = 120;
 
 	/**
-	 * Whether this request was recorded already.
-	 *
 	 * @var bool
 	 */
 	private static $recorded = false;
 
 	/**
-	 * Seconds spent recording this request.
-	 *
 	 * @var float Seconds spent in ingest() for this request (overhead report).
 	 */
 	private static $spent = 0.0;
 
-	/**
-	 * Register the hooks that classify late and record the request.
-	 */
 	public static function init() {
 		add_action( 'template_redirect', array( __CLASS__, 'late_classify' ), PHP_INT_MAX );
 		// Last on shutdown: WordPress has flushed its output buffers by then,
@@ -133,8 +123,6 @@ class BotStormRadar_Recorder {
 	}
 
 	/**
-	 * Build the event of the current request.
-	 *
 	 * @return array
 	 */
 	public static function event_from_request() {
@@ -153,9 +141,11 @@ class BotStormRadar_Recorder {
 	}
 
 	/**
-	 * Page 404s per address and minute (assets are their own class and never get here). The request that reaches the count trips, once per minute. Live requests only; log sources never trip.
+	 * Page 404s per address and minute (assets are their own class and never
+	 * get here). The request that reaches the count trips, once per minute.
+	 * Live requests only; log sources never trip.
 	 *
-	 * @param array $e Event of the request.
+	 * @param array $e
 	 * @return string BotStormRadar_Trips::trip() result, or ''.
 	 */
 	public static function trip_404( array $e ) {

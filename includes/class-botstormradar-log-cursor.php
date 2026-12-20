@@ -1,8 +1,8 @@
 <?php
 /**
- * The read position in one log source: the files of a source, the inode and
- * byte offset reached in each, and the rotation handling that keeps a run from
- * losing or repeating lines (see class-botstormradar-log-source.php).
+ * The read position in one log file: its inode and the byte offset reached,
+ * and the rotation handling that keeps a run from losing or repeating lines.
+ * A log source holds one cursor per file (see class-botstormradar-log-source.php).
  *
  * @package Bot_Storm_Radar
  */
@@ -11,79 +11,56 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Reads one log file line by line from the saved position, and follows a rotation to the renamed file.
- */
 class BotStormRadar_Log_Cursor {
 
 	/**
-	 * Path of the log file.
-	 *
 	 * @var string
 	 */
 	public $path;
 
 	/**
-	 * The next line of the log, parsed.
-	 *
 	 * @var array Parsed head line plus its position, or null at the end.
 	 */
 	public $head = null;
 
 	/**
-	 * Number of lines that were not combined-format lines.
-	 *
 	 * @var int Lines that were not combined-format lines.
 	 */
 	public $bad = 0;
 
 	/**
-	 * Number of bytes read so far.
-	 *
 	 * @var int Bytes read.
 	 */
 	public $bytes = 0;
 
 	/**
-	 * What happened to the file since the last run.
-	 *
 	 * @var string '' | 'new' | 'rotated' | 'truncated' | 'gap' | 'missing'
 	 */
 	public $event = '';
 
 	/**
-	 * The files to read, in order.
-	 *
 	 * @var array Segments to read in order: [ file, inode, offset ].
 	 */
 	private $segments = array();
 
 	/**
-	 * Index of the segment being read.
-	 *
 	 * @var int
 	 */
 	private $seg = -1;
 
 	/**
-	 * Handle of the segment being read.
-	 *
 	 * @var resource|null
 	 */
 	private $fh = null;
 
 	/**
-	 * Where the next run starts.
-	 *
 	 * @var array inode, pos: where the next run starts.
 	 */
 	private $commit;
 
 	/**
-	 * Open a cursor on a log file, picking up where the last run stopped.
-	 *
-	 * @param string $path       Path of the log file.
-	 * @param array  $saved      inode, pos from the last run (empty on the first).
+	 * @param string $path
+	 * @param array  $saved inode, pos from the last run (empty on the first).
 	 * @param bool   $from_start Read the file from its first byte (replay).
 	 */
 	public function __construct( $path, array $saved, $from_start = false ) {
@@ -199,11 +176,6 @@ class BotStormRadar_Log_Cursor {
 		return $this->commit;
 	}
 
-	/**
-	 * Close the file handle, if one is open.
-	 *
-	 * @return void
-	 */
 	public function close() {
 		if ( null !== $this->fh ) {
 			fclose( $this->fh ); // phpcs:ignore WordPress.WP.AlternativeFunctions
@@ -212,9 +184,7 @@ class BotStormRadar_Log_Cursor {
 	}
 
 	/**
-	 * Open the next segment that can be opened, skipping files that cannot be.
-	 *
-	 * @return bool True when a segment is open.
+	 * @return bool
 	 */
 	private function open_next_segment() {
 		$last = count( $this->segments ) - 1;

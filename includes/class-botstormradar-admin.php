@@ -10,18 +10,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * The Radar, Bans and Settings screens, the dashboard widget and the actions behind their buttons.
- */
 class BotStormRadar_Admin {
 
 	const PAGE         = 'bot-storm-radar';
 	const ACTION_NONCE = 'botstormradar_admin_action';
 	const CAP          = 'manage_options';
 
-	/**
-	 * Register the admin hooks.
-	 */
 	public static function init() {
 		add_action( 'admin_menu', [ __CLASS__, 'add_menu_page' ] );
 		add_action( 'admin_init', [ __CLASS__, 'register_settings' ] );
@@ -32,9 +26,6 @@ class BotStormRadar_Admin {
 		add_filter( 'plugin_action_links_' . BOTSTORMRADAR_PLUGIN_BASENAME, [ __CLASS__, 'add_action_links' ] );
 	}
 
-	/**
-	 * Add the Bot Storm Radar entry to the admin menu.
-	 */
 	public static function add_menu_page() {
 		add_menu_page(
 			__( 'Bot Storm Radar', 'bot-storm-radar' ),
@@ -47,22 +38,11 @@ class BotStormRadar_Admin {
 		);
 	}
 
-	/**
-	 * Add a Radar link to the plugin's row on the Plugins screen.
-	 *
-	 * @param array $links Action links of the plugin's row.
-	 * @return array The action links, with the Radar link first.
-	 */
 	public static function add_action_links( $links ) {
 		array_unshift( $links, sprintf( '<a href="%s">%s</a>', esc_url( admin_url( 'admin.php?page=' . self::PAGE ) ), esc_html__( 'Radar', 'bot-storm-radar' ) ) );
 		return $links;
 	}
 
-	/**
-	 * Add the screen's styles and its confirm-before-acting script on the plugin screen and the dashboard.
-	 *
-	 * @param string $hook Suffix of the current admin page.
-	 */
 	public static function enqueue_assets( $hook ) {
 		if ( 'toplevel_page_' . self::PAGE !== $hook && 'index.php' !== $hook ) {
 			return;
@@ -81,11 +61,6 @@ class BotStormRadar_Admin {
 
 	// ── Tabs ────────────────────────────────────────────────────────
 
-	/**
-	 * Return the tab named in the query, or the Radar tab.
-	 *
-	 * @return string Tab slug.
-	 */
 	private static function current_tab() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'radar';
@@ -104,11 +79,6 @@ class BotStormRadar_Admin {
 		return BotStormRadar_Sources::exists( $source ) ? $source : BotStormRadar_Sources::SITE;
 	}
 
-	/**
-	 * Return the tab labels, keyed by tab slug.
-	 *
-	 * @return array Tab labels, keyed by tab slug.
-	 */
 	private static function tabs() {
 		return [
 			'radar'    => __( 'Radar', 'bot-storm-radar' ),
@@ -119,9 +89,6 @@ class BotStormRadar_Admin {
 
 	// ── Settings ────────────────────────────────────────────────────
 
-	/**
-	 * Register the setting, its sections and its fields.
-	 */
 	public static function register_settings() {
 		register_setting( 'botstormradar_group', Bot_Storm_Radar::OPTION_KEY, [ __CLASS__, 'sanitize' ] );
 
@@ -259,15 +226,13 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Add a number field to a settings section.
-	 *
-	 * @param string $key     Setting key, which names the field and its input.
-	 * @param string $label   Label of the field.
-	 * @param string $section Id of the settings section.
-	 * @param float  $min     Smallest allowed value.
-	 * @param float  $max     Largest allowed value.
-	 * @param float  $step    Step of the number input.
-	 * @param string $desc    Optional description shown under the field.
+	 * @param string $key
+	 * @param string $label
+	 * @param string $section
+	 * @param float  $min
+	 * @param float  $max
+	 * @param float  $step
+	 * @param string $desc
 	 */
 	private static function number_field( $key, $label, $section, $min, $max, $step, $desc = '' ) {
 		add_settings_field( $key, $label, function () use ( $key, $min, $max, $step, $desc ) {
@@ -279,9 +244,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Validate the submitted settings, clamp numbers to their ranges and keep what was not submitted.
-	 *
-	 * @param array $input Submitted settings.
+	 * @param array $input
 	 * @return array
 	 */
 	public static function sanitize( $input ) {
@@ -377,9 +340,6 @@ class BotStormRadar_Admin {
 
 	// ── Actions and notices ─────────────────────────────────────────
 
-	/**
-	 * Run the action named in the query after checking permission and nonce, then redirect with a notice.
-	 */
 	public static function handle_admin_actions() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- verified below.
 		if ( ! isset( $_GET['botstormradar_action'] ) || ! isset( $_GET['page'] ) || self::PAGE !== $_GET['page'] ) {
@@ -530,10 +490,8 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Build the nonce-protected URL of an action button.
-	 *
-	 * @param string $action Action name, as handle_admin_actions() knows it.
-	 * @param array  $extra  Extra query arguments, such as the address to unban.
+	 * @param string $action
+	 * @param array  $extra
 	 * @return string
 	 */
 	public static function action_url( $action, array $extra = [] ) {
@@ -542,9 +500,6 @@ class BotStormRadar_Admin {
 		return wp_nonce_url( add_query_arg( $args, admin_url( 'admin.php' ) ), self::ACTION_NONCE );
 	}
 
-	/**
-	 * Show the notice that the last action asked for.
-	 */
 	public static function admin_notices() {
 		if ( ! current_user_can( self::CAP ) ) {
 			return;
@@ -695,9 +650,6 @@ class BotStormRadar_Admin {
 
 	// ── Page ────────────────────────────────────────────────────────
 
-	/**
-	 * Render the screen of the current tab.
-	 */
 	public static function render_page() {
 		if ( ! current_user_can( self::CAP ) ) {
 			wp_die( esc_html__( 'Insufficient permissions.', 'bot-storm-radar' ) );
@@ -748,9 +700,6 @@ class BotStormRadar_Admin {
 
 	// ── Radar tab ───────────────────────────────────────────────────
 
-	/**
-	 * Render the links that switch between the site and the log sources.
-	 */
 	private static function render_source_switcher() {
 		$log_sources = BotStormRadar_Sources::log_sources();
 		if ( empty( $log_sources ) ) {
@@ -783,9 +732,6 @@ class BotStormRadar_Admin {
 		);
 	}
 
-	/**
-	 * Render the Radar tab: the current state, the cards, the chart, the classes, the bot claims and the timeline.
-	 */
 	private static function render_radar() {
 		$source   = self::current_source();
 		$is_site  = BotStormRadar_Sources::SITE === $source;
@@ -821,7 +767,7 @@ class BotStormRadar_Admin {
 						<div class="bsr-card-sub"><?php /* translators: %d: number of requests */ printf( esc_html__( '%d refused by the web server (403, 429, 444), not counted', 'bot-storm-radar' ), (int) $last['refused'] ); ?></div>
 					<?php endif; ?>
 					<?php if ( ! empty( $last['incomplete'] ) ) : ?>
-						<div class="bsr-card-sub bsr-danger"><?php esc_html_e( 'Incomplete minute: the counter store was full and some counters could not be stored. It does not change the state or the baseline, and it bans nobody.', 'bot-storm-radar' ); ?></div>
+						<div class="bsr-card-sub bsr-danger"><?php esc_html_e( 'Incomplete minute: the counter store was full and some counters could not be stored. It does not change the state or the baseline, and once the store is full a count of missing pages or probes reached in it bans no address.', 'bot-storm-radar' ); ?></div>
 					<?php endif; ?>
 					<div class="bsr-card-sub"><?php echo esc_html( wp_date( get_option( 'time_format' ), (int) $last['m'] * 60 ) ); ?></div>
 				<?php elseif ( $is_site ) : ?>
@@ -904,8 +850,9 @@ class BotStormRadar_Admin {
 					}
 					$next = wp_next_scheduled( BotStormRadar_Tick::HOOK );
 					if ( $next ) {
+						echo '<br />';
 						/* translators: %s: relative time, such as "in 1 min" */
-						printf( esc_html__( ', next scheduled %s', 'bot-storm-radar' ), esc_html( self::ago( $next ) ) );
+						printf( esc_html__( 'Next run scheduled %s.', 'bot-storm-radar' ), esc_html( self::ago( $next ) ) );
 					}
 					?>
 				</div>
@@ -988,9 +935,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Return the label of a cache check verdict.
-	 *
-	 * @param string $verdict Verdict constant of BotStormRadar_Cache_Check.
+	 * @param string $verdict
 	 * @return string
 	 */
 	private static function cache_verdict_label( $verdict ) {
@@ -1004,9 +949,10 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * The findings of a check as sentences. Each states what was seen: from outside a cache, the cause of a miss cannot be proved.
+	 * The findings of a check as sentences. Each states what was seen: from
+	 * outside a cache, the cause of a miss cannot be proved.
 	 *
-	 * @param array $result BotStormRadar_Cache_Sampler::last().
+	 * @param array $result BotStormRadar_Cache_Sampler::last()
 	 * @return array List of [ severity, text ].
 	 */
 	private static function cache_lines( array $result ) {
@@ -1065,8 +1011,6 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Join the names of the page kinds that were checked into a readable list.
-	 *
 	 * @param array $kinds Sampled page kinds.
 	 * @return string
 	 */
@@ -1086,10 +1030,8 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Draw the storm score and the distinct addresses of the last 24 hours as an SVG chart.
-	 *
-	 * @param array $rows Minute rows.
-	 * @param array $opts Settings; the warning and storm thresholds are drawn as lines.
+	 * @param array $rows
+	 * @param array $opts
 	 */
 	private static function render_chart( array $rows, array $opts ) {
 		if ( empty( $rows ) ) {
@@ -1113,7 +1055,15 @@ class BotStormRadar_Admin {
 			}
 			$bh = (int) round( ( (int) $r['ips'] / $max_ip ) * ( $h - 20 ) );
 			if ( $bh > 0 ) {
-				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( sprintf( empty( $r['incomplete'] ) ? '%s: %d addresses, %d requests, score %d' : '%s: %d addresses, %d requests, score %d (incomplete)', wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] ) ) );
+				if ( empty( $r['incomplete'] ) ) {
+					/* translators: 1: time of day, 2: number of distinct addresses, 3: number of requests, 4: storm score */
+					$title = __( '%1$s: %2$d addresses, %3$d requests, score %4$d', 'bot-storm-radar' );
+				} else {
+					/* translators: 1: time of day, 2: number of distinct addresses, 3: number of requests, 4: storm score */
+					$title = __( '%1$s: %2$d addresses, %3$d requests, score %4$d (incomplete)', 'bot-storm-radar' );
+				}
+				$title = sprintf( $title, wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] );
+				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( $title ) );
 			}
 			$points[] = sprintf( '%d,%d', $x, $h - (int) round( ( (int) $r['score'] / 100 ) * ( $h - 20 ) ) );
 		}
@@ -1140,9 +1090,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Render the request classes of the last hour as a table.
-	 *
-	 * @param array $rows Minute rows.
+	 * @param array $rows
 	 */
 	private static function render_classes( array $rows ) {
 		$sum   = [];
@@ -1166,10 +1114,8 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Render the claimed search bots and how their claims were checked.
-	 *
-	 * @param array  $rows   Minute rows.
-	 * @param string $source Source id; the site itself by default.
+	 * @param array  $rows
+	 * @param string $source
 	 */
 	private static function render_bots( array $rows, $source = BotStormRadar_Sources::SITE ) {
 		$sum = [];
@@ -1209,9 +1155,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Render the busiest addresses, networks and browser names of the last ten minutes.
-	 *
-	 * @param string $source Source id; the site itself by default.
+	 * @param string $source
 	 */
 	private static function render_top_keys( $source = BotStormRadar_Sources::SITE ) {
 		$rows = BotStormRadar_Storage::minutes_last( 10, null, $source );
@@ -1245,10 +1189,8 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Render the last storm and the log of recent state changes.
-	 *
-	 * @param array  $state  Storm state.
-	 * @param string $source Source id; the site itself by default.
+	 * @param array  $state
+	 * @param string $source
 	 */
 	private static function render_timeline( array $state, $source = BotStormRadar_Sources::SITE ) {
 		$labels = self::state_labels();
@@ -1288,18 +1230,12 @@ class BotStormRadar_Admin {
 
 	// ── Dashboard widget ────────────────────────────────────────────
 
-	/**
-	 * Add the dashboard widget for users who may view the radar.
-	 */
 	public static function add_dashboard_widget() {
 		if ( current_user_can( self::CAP ) ) {
 			wp_add_dashboard_widget( 'botstormradar_dashboard_widget', __( 'Bot Storm Radar', 'bot-storm-radar' ), [ __CLASS__, 'render_dashboard_widget' ] );
 		}
 	}
 
-	/**
-	 * Render the dashboard widget: the current state and the last minute.
-	 */
 	public static function render_dashboard_widget() {
 		$state  = BotStormRadar_Storm::get_state();
 		$labels = self::state_labels();
@@ -1346,9 +1282,10 @@ class BotStormRadar_Admin {
 	// ── Log sources ─────────────────────────────────────────────────
 
 	/**
-	 * The card that replaces Status for a log source: its files, the last ingest, the alert recipients, and per-source resets.
+	 * The card that replaces Status for a log source: its files, the last
+	 * ingest, the alert recipients, and per-source resets.
 	 *
-	 * @param string $source Source id: the site or a log source.
+	 * @param string $source
 	 */
 	private static function render_log_card( $source ) {
 		$def   = BotStormRadar_Sources::log_sources()[ $source ] ?? [];
@@ -1366,8 +1303,9 @@ class BotStormRadar_Admin {
 					/* translators: %s: relative time, such as "5 mins ago" */
 					printf( esc_html__( 'last ran %s', 'bot-storm-radar' ), esc_html( self::ago( (int) $lr['last_run'] ) ) );
 					if ( isset( $stats['lines'] ) ) {
+						echo '<br />';
 						/* translators: 1: log lines read, 2: minutes stored, 3: late lines, 4: unparsed lines, 5: refused requests */
-						printf( esc_html__( ', %1$d lines, %2$d minutes, %3$d late, %4$d unparsed, %5$d refused', 'bot-storm-radar' ), (int) $stats['lines'], (int) ( $stats['minutes'] ?? 0 ), (int) ( $stats['late'] ?? 0 ), (int) ( $stats['bad'] ?? 0 ), (int) ( $stats['refused'] ?? 0 ) );
+						printf( esc_html__( '%1$d lines, %2$d minutes, %3$d late, %4$d unparsed, %5$d refused', 'bot-storm-radar' ), (int) $stats['lines'], (int) ( $stats['minutes'] ?? 0 ), (int) ( $stats['late'] ?? 0 ), (int) ( $stats['bad'] ?? 0 ), (int) ( $stats['refused'] ?? 0 ) );
 					}
 					if ( ! empty( $stats['events'] ) ) {
 						$ev = [];
@@ -1560,9 +1498,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Return a readable label for a ban reason.
-	 *
-	 * @param string $reason Ban reason: probe or 404.
+	 * @param string $reason
 	 * @return string
 	 */
 	private static function reason_label( $reason ) {
@@ -1576,7 +1512,7 @@ class BotStormRadar_Admin {
 	/**
 	 * Bounded evidence as a compact list.
 	 *
-	 * @param array $ev Evidence stored with the ban.
+	 * @param array $ev
 	 */
 	private static function render_evidence( array $ev ) {
 		if ( empty( $ev ) ) {
@@ -1692,9 +1628,6 @@ class BotStormRadar_Admin {
 	}
 	// github-build-only:end.
 
-	/**
-	 * Render the table of defined log sources.
-	 */
 	private static function render_log_sources_table() {
 		$all = BotStormRadar_Sources::log_sources();
 		echo '<h2>' . esc_html__( 'Log sources', 'bot-storm-radar' ) . '</h2>';
@@ -1729,9 +1662,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Tell whether a log source has not been read for more than five minutes.
-	 *
-	 * @param array $lr BotStormRadar_Sources::log_state().
+	 * @param array $lr BotStormRadar_Sources::log_state()
 	 * @return bool
 	 */
 	private static function ingest_is_late( array $lr ) {
@@ -1740,11 +1671,6 @@ class BotStormRadar_Admin {
 
 	// ── Small helpers ───────────────────────────────────────────────
 
-	/**
-	 * Return the labels of the storm states, keyed by state.
-	 *
-	 * @return array State labels, keyed by state.
-	 */
 	private static function state_labels() {
 		return [
 			'calm'    => __( 'Calm', 'bot-storm-radar' ),
@@ -1755,9 +1681,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Describe the learned baseline in a sentence.
-	 *
-	 * @param array $b Baseline, as BotStormRadar_Baseline::effective() returns it.
+	 * @param array $b
 	 * @return string
 	 */
 	private static function baseline_sentence( array $b ) {
@@ -1775,10 +1699,8 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Format a number, or say that nothing is learned yet when it is null.
-	 *
-	 * @param mixed $v Number to format, or null.
-	 * @param int   $d Number of decimals.
+	 * @param mixed $v
+	 * @param int   $d
 	 * @return string
 	 */
 	private static function fmt_or_dash( $v, $d = 2 ) {
@@ -1826,9 +1748,7 @@ class BotStormRadar_Admin {
 	}
 
 	/**
-	 * Format a Unix time as a relative phrase, such as "5 mins ago" or "in 2 mins".
-	 *
-	 * @param int $ts Unix timestamp.
+	 * @param int $ts
 	 * @return string
 	 */
 	private static function ago( $ts ) {
@@ -1845,11 +1765,6 @@ class BotStormRadar_Admin {
 		return sprintf( __( '%s ago', 'bot-storm-radar' ), human_time_diff( $ts, $now ) );
 	}
 
-	/**
-	 * Return the stylesheet of the admin screens.
-	 *
-	 * @return string The stylesheet.
-	 */
 	private static function css() {
 		return '
 .bsr-header{display:flex;align-items:center;gap:12px;margin:12px 0 8px}

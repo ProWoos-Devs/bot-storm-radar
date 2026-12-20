@@ -1,6 +1,2 @@
 <?php
-/**
- * Silence is golden.
- *
- * @package Bot_Storm_Radar
- */
+// Silence is golden.

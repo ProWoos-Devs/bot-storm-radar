@@ -21,17 +21,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Detects bursts of 5xx responses in log sources and alerts once per burst.
- */
 class BotStormRadar_Error_Burst {
 
 	const OPTION = 'botstormradar_errors';
 
 	/**
-	 * Return a source's error-burst state, with defaults for what is missing.
-	 *
-	 * @param string $source Source id: the site or a log source.
+	 * @param string $source
 	 * @return array active, started_minute, peak, below, bursts, last_minute
 	 */
 	public static function get_state( $source ) {
@@ -50,20 +45,19 @@ class BotStormRadar_Error_Burst {
 	}
 
 	/**
-	 * Forget a source's error-burst state.
-	 *
-	 * @param string $source Source id: the site or a log source.
+	 * @param string $source
 	 */
 	public static function reset( $source ) {
 		delete_option( BotStormRadar_Sources::option( self::OPTION, $source ) );
 	}
 
 	/**
-	 * Feed one finished minute of a log source. Returns the context of a burst that just opened, null otherwise.
+	 * Feed one finished minute of a log source. Returns the context of a
+	 * burst that just opened, null otherwise.
 	 *
 	 * @param array      $row    Scored minute row.
 	 * @param array|null $opts   Options (defaults to stored).
-	 * @param string     $source Source id: the site or a log source.
+	 * @param string     $source
 	 * @return array|null
 	 */
 	public static function step( array $row, $opts, $source ) {
@@ -101,11 +95,12 @@ class BotStormRadar_Error_Burst {
 	}
 
 	/**
-	 * Run step(), then log and mail a burst that opened. This is what the log reader calls once per finished minute.
+	 * step(), then log and mail a burst that opened. This is what the log
+	 * reader calls once per finished minute.
 	 *
-	 * @param array      $row    Minute row.
-	 * @param array|null $opts   Settings that govern the rule, or null for the saved ones.
-	 * @param string     $source Source id: the site or a log source.
+	 * @param array      $row
+	 * @param array|null $opts
+	 * @param string     $source
 	 * @return array|null The burst context, null when nothing opened.
 	 */
 	public static function observe( array $row, $opts, $source ) {
@@ -130,11 +125,11 @@ class BotStormRadar_Error_Burst {
 	/**
 	 * A transition-log entry whose state does not change.
 	 *
-	 * @param array  $row       Minute row.
-	 * @param int    $minute    Minute number (Unix time divided by 60).
-	 * @param int    $err5      Number of 5xx responses in the minute.
-	 * @param int    $threshold Number of 5xx responses that opens a burst.
-	 * @param string $source    Source id: the site or a log source.
+	 * @param array  $row
+	 * @param int    $minute
+	 * @param int    $err5
+	 * @param int    $threshold
+	 * @param string $source
 	 * @return array
 	 */
 	private static function context( array $row, $minute, $err5, $threshold, $source ) {
