@@ -28,15 +28,32 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 		// the storm alert alone, unless storm alerts are switched off.
 		$merged = 'storm' === ( $ctx['continues_to'] ?? '' ) && BotStormRadar_Helpers::opt( 'alert_on_storm', 1 );
 		if ( $this->mails( $ctx ) && ! $merged && BotStormRadar_Helpers::opt( 'alert_on_warning', 1 ) ) {
-			BotStormRadar_Email_Alerts::send_transition( $ctx );
+			$this->alert( 'warning', $ctx );
 		}
 	}
 
 	public function on_storm( array $ctx ) {
 		$this->log( $ctx );
 		if ( $this->mails( $ctx ) && BotStormRadar_Helpers::opt( 'alert_on_storm', 1 ) ) {
-			BotStormRadar_Email_Alerts::send_transition( $ctx );
+			$this->alert( 'storm', $ctx );
 		}
+	}
+
+	/**
+	 * Send a warning or storm alert, or hand it to the mail filter (#158),
+	 * which holds it while the filter is on and only watches while it is off.
+	 *
+	 * @param string $level
+	 * @param array  $ctx
+	 */
+	private function alert( $level, array $ctx ) {
+		if ( BotStormRadar_Mail_Filter::covers( $ctx ) ) {
+			BotStormRadar_Mail_Filter::hold( $level, $ctx );
+			if ( BotStormRadar_Mail_Filter::enabled() ) {
+				return;
+			}
+		}
+		BotStormRadar_Email_Alerts::send_transition( $ctx );
 	}
 
 	public function on_cooling( array $ctx ) {
@@ -45,8 +62,20 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 
 	public function on_calm( array $ctx ) {
 		$this->log( $ctx );
+		$filtered = BotStormRadar_Mail_Filter::covers( $ctx ) && 'calm' === $ctx['to'];
 		if ( $this->mails( $ctx ) && 'calm' === $ctx['to'] && in_array( $ctx['from'], array( 'cooling', 'storm' ), true ) && BotStormRadar_Helpers::opt( 'alert_on_calm', 1 ) ) {
-			BotStormRadar_Email_Alerts::send_transition( $ctx );
+			// With the filter on, the all-clear needs a mail of the episode
+			// that went out; with it off, allow_calm() only records the trial.
+			$send = true;
+			if ( $filtered ) {
+				$send = BotStormRadar_Mail_Filter::allow_calm( $ctx ) || ! BotStormRadar_Mail_Filter::enabled();
+			}
+			if ( $send ) {
+				BotStormRadar_Email_Alerts::send_transition( $ctx );
+			}
+		}
+		if ( $filtered ) {
+			BotStormRadar_Mail_Filter::close( $ctx );
 		}
 	}
 

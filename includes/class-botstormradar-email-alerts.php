@@ -12,13 +12,35 @@ if ( ! defined( 'ABSPATH' ) ) {
 class BotStormRadar_Email_Alerts {
 
 	/**
+	 * Outcome of the last delivery: recipients whose mail was accepted, and
+	 * those that failed.
+	 *
+	 * @var array
+	 */
+	private static $last = array(
+		'accepted' => 0,
+		'failed'   => 0,
+	);
+
+	/**
+	 * @return array accepted, failed (counts of the last mail sent).
+	 */
+	public static function last_delivery() {
+		return self::$last;
+	}
+
+	/**
 	 * @param array $ctx from, to, at, minute, score, explanation, metrics.
 	 * @return bool
 	 */
 	public static function send_transition( array $ctx ) {
-		$source    = (string) ( $ctx['source'] ?? BotStormRadar_Sources::SITE );
-		$is_site   = BotStormRadar_Sources::SITE === $source;
-		$addresses = BotStormRadar_Sources::alert_recipients( $source );
+		self::$last = array(
+			'accepted' => 0,
+			'failed'   => 0,
+		);
+		$source     = (string) ( $ctx['source'] ?? BotStormRadar_Sources::SITE );
+		$is_site    = BotStormRadar_Sources::SITE === $source;
+		$addresses  = BotStormRadar_Sources::alert_recipients( $source );
 		if ( empty( $addresses ) ) {
 			return false;
 		}
@@ -51,12 +73,18 @@ class BotStormRadar_Email_Alerts {
 			/* translators: %s: label of the source */
 			$body[] = sprintf( __( 'Source %s, read from the web-server access log.', 'bot-storm-radar' ), $label );
 		}
+		$held = is_array( $ctx['held'] ?? null ) ? $ctx['held'] : null;
+		if ( $held ) {
+			$fmt = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+			/* translators: 1: date and time the episode began, 2: date and time of the minute that triggered the mail, 3: why that minute qualified */
+			$body[] = sprintf( __( 'The episode began at %1$s. The mail filter held this alert until the minute at %2$s (%3$s).', 'bot-storm-radar' ), wp_date( $fmt, (int) $held['episode_minute'] * 60 ), wp_date( $fmt, (int) $held['minute'] * 60 ), (string) $held['why'] );
+		}
 		$body[] = __( 'The radar only reports a storm: no visitor was blocked or challenged because of it.', 'bot-storm-radar' );
 		$body[] = '';
 		$body[] = __( 'WHY:', 'bot-storm-radar' );
 		$body[] = (string) ( $ctx['explanation'] ?? '' );
 		$body[] = '';
-		$body[] = __( 'LAST MINUTE:', 'bot-storm-radar' );
+		$body[] = $held ? __( 'MINUTE THAT TRIGGERED THIS MAIL:', 'bot-storm-radar' ) : __( 'LAST MINUTE:', 'bot-storm-radar' );
 		$body[] = sprintf( 'Storm score: %s', $ctx['score'] ?? '-' );
 		$body[] = sprintf( 'Requests: %d, distinct addresses: %d, single-hit addresses: %d', (int) ( $m['total'] ?? 0 ), (int) ( $m['ips'] ?? 0 ), (int) ( $m['single'] ?? 0 ) );
 		$body[] = sprintf( 'HTML-serving addresses: %d, beacon addresses: %d', (int) ( $m['html_ips'] ?? 0 ), (int) ( $m['beacon_ips'] ?? 0 ) );
@@ -231,9 +259,16 @@ class BotStormRadar_Email_Alerts {
 			sprintf( 'From: %s <%s>', $site, get_option( 'admin_email' ) ),
 		);
 
-		$sent = true;
+		$sent       = true;
+		self::$last = array(
+			'accepted' => 0,
+			'failed'   => 0,
+		);
 		foreach ( $addresses as $addr ) {
-			if ( ! wp_mail( $addr, $subject, implode( "\n", $body ), $headers ) ) {
+			if ( wp_mail( $addr, $subject, implode( "\n", $body ), $headers ) ) {
+				++self::$last['accepted'];
+			} else {
+				++self::$last['failed'];
 				$sent = false;
 			}
 		}

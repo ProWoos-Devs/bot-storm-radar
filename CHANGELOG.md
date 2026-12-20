@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Optional mail filter, off by default. Warning and storm emails wait until a minute of the episode is still suspicious and shows the error-pressure storm trigger, a 5xx response or 60 distinct addresses, and the all-clear follows only when such an email went out. While it is off, the timeline shows what it would have done. Log sources are not filtered (#158).
+
 ### Fixed
 - Stronger safeguards against unintended automatic bans, especially behind shared networks and proxies (#162).
 

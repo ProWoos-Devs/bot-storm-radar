@@ -122,9 +122,12 @@ class BotStormRadar_Tick {
 			$row = BotStormRadar_Metrics::compute_minute( $m );
 			BotStormRadar_Storage::add_minute( $row );
 			BotStormRadar_Storm::step( $row );
+			BotStormRadar_Mail_Filter::observe( $row );
 			BotStormRadar_Overflow::observe( $row, $now, $m === $target );
 			$rows[ $m ] = $row;
 		}
+		// Held warning and storm mails are decided after the last minute.
+		BotStormRadar_Mail_Filter::flush();
 
 		BotStormRadar_Baseline::maybe_rollover( $now );
 		BotStormRadar_Good_Bots::verify_pending();
