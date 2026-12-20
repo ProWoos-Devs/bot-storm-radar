@@ -356,6 +356,9 @@ class BotStormRadar_Telemetry {
 			if ( $m < $started || $m > $ended ) {
 				continue;
 			}
+			if ( ( $t['from'] ?? '' ) === ( $t['to'] ?? '' ) ) {
+				continue; // An entry that changed no state (5xx burst, counter store full).
+			}
 			if ( 'cooling' === ( $t['to'] ?? '' ) ) {
 				$cooled = max( $cooled, $m );
 			} elseif ( 'cooling' === ( $t['from'] ?? '' ) && 'storm' === ( $t['to'] ?? '' ) ) {

@@ -122,6 +122,7 @@ class BotStormRadar_Tick {
 			$row = BotStormRadar_Metrics::compute_minute( $m );
 			BotStormRadar_Storage::add_minute( $row );
 			BotStormRadar_Storm::step( $row );
+			BotStormRadar_Overflow::observe( $row, $now );
 			$rows[ $m ] = $row;
 		}
 
