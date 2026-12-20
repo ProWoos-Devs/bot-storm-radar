@@ -265,6 +265,12 @@ class BotStormRadar_Mail_Filter {
 					'why'            => (string) $q['why'],
 				);
 			}
+			// The owner may have switched this type of alert off since it was held.
+			if ( ! BotStormRadar_Helpers::opt( 'alert_on_' . $level, 1 ) ) {
+				$s['levels'][ $level ]['status'] = 'dropped';
+				self::note( $level, $minute, self::level_text( $level, 'switched_off' ), null, false );
+				continue;
+			}
 			if ( ! BotStormRadar_Sources::alert_recipients( BotStormRadar_Sources::SITE ) ) {
 				$s['levels'][ $level ]['status'] = 'failed';
 				self::note( $level, $minute, self::level_text( $level, 'nobody' ), null, false );
@@ -414,6 +420,8 @@ class BotStormRadar_Mail_Filter {
 			case 'released':
 				/* translators: 1: recipients that accepted the mail, 2: recipients that failed */
 				return $storm ? __( 'Storm mail sent after the mail filter was switched off: %1$d accepted, %2$d failed.', 'bot-storm-radar' ) : __( 'Warning mail sent after the mail filter was switched off: %1$d accepted, %2$d failed.', 'bot-storm-radar' );
+			case 'switched_off':
+				return $storm ? __( 'Storm mail not sent: storm emails were switched off.', 'bot-storm-radar' ) : __( 'Warning mail not sent: warning emails were switched off.', 'bot-storm-radar' );
 			case 'released_now':
 				return $storm ? __( 'Storm mail sent at the state change, the mail filter being off now.', 'bot-storm-radar' ) : __( 'Warning mail sent at the state change, the mail filter being off now.', 'bot-storm-radar' );
 			case 'released_failed':
