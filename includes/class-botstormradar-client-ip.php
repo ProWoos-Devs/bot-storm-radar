@@ -337,6 +337,10 @@ class BotStormRadar_Client_IP {
 
 		$suspect = get_option( self::SUSPECT_OPTION, [] );
 		if ( ! is_array( $suspect ) || ( $suspect['ip'] ?? '' ) !== $remote ) {
+			// A suspected proxy stays until the owner trusts or dismisses it.
+			if ( is_array( $suspect ) && (int) ( $suspect['hits'] ?? 0 ) >= self::SUSPECT_HITS ) {
+				return;
+			}
 			$suspect = [ 'ip' => $remote, 'hits' => 0, 'first' => time(), 'last' => 0, 'forwarded' => $forwarded ];
 		}
 		// One sighting per minute is enough; admin screens fire many requests.
