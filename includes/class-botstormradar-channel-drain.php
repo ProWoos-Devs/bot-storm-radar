@@ -224,6 +224,10 @@ class BotStormRadar_Channel_Drain {
 		if ( $s['count'] <= 0 ) {
 			return;
 		}
+		// The counter store ran full in this minute: it is incomplete and bans nobody.
+		if ( BotStormRadar_Counters::minute_full( $minute ) ) {
+			return;
+		}
 		$per = array();
 		foreach ( $events as $line => $n ) {
 			list( $kind, $class, $ip ) = array_pad( explode( "\t", $line ), 3, '' );
@@ -236,6 +240,9 @@ class BotStormRadar_Channel_Drain {
 		foreach ( $per as $ip => $p ) {
 			$before = 0;
 			for ( $k = $minute - $span + 1; $k < $minute; $k++ ) {
+				if ( BotStormRadar_Counters::minute_full( $k ) ) {
+					continue; // Probes of an incomplete minute do not add up to a ban.
+				}
 				$before += BotStormRadar_Counters::get( 'm:' . $k . ':gprobe:' . $ip );
 			}
 			if ( $before < $s['count'] && $before + $p['n'] >= $s['count'] ) {

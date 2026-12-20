@@ -137,7 +137,8 @@ class BotStormRadar_Inline_Gate {
 				BotStormRadar_Counters::registry_add( $p . 'gprobe_ips', $ip, 1, self::REGISTRY_CAP );
 			}
 			BotStormRadar_Counters::flush();
-			if ( $here > 0 ) {
+			// An incomplete minute (counter store full) bans nobody; the probe is still refused and counted.
+			if ( $here > 0 && ! BotStormRadar_Counters::minute_full( $m ) ) {
 				$d['trip'] = self::probe_trip( $ip, $m, $here, (string) $d['why'], $now );
 			}
 		} else {
@@ -166,6 +167,9 @@ class BotStormRadar_Inline_Gate {
 		$span = max( 1, intdiv( (int) $s['window'], 60 ) );
 		$n    = (int) $here;
 		for ( $k = $minute - $span + 1; $k < $minute; $k++ ) {
+			if ( BotStormRadar_Counters::minute_full( $k ) ) {
+				continue; // Probes of an incomplete minute do not add up to a ban.
+			}
 			$n += BotStormRadar_Counters::get( 'm:' . $k . ':gprobe:' . $ip );
 		}
 		if ( $n !== (int) $s['count'] ) {

@@ -96,6 +96,13 @@ class BotStormRadar_Baseline {
 			return;
 		}
 		$rows = BotStormRadar_Storage::minutes_for_day( str_replace( '-', '', $yesterday ), $source );
+		// Minutes whose counters ran full undercount the addresses: not learned from.
+		$rows = array_filter(
+			$rows,
+			function ( $r ) {
+				return empty( $r['incomplete'] );
+			}
+		);
 		if ( count( $rows ) < 60 ) {
 			// Less than an hour of data: skip the day rather than learn from noise.
 			$b['last_day'] = $yesterday;

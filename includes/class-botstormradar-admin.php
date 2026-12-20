@@ -805,6 +805,10 @@ class BotStormRadar_Admin {
 				<div class="bsr-state-name"><?php echo esc_html( $labels[ $state['state'] ] ?? $state['state'] ); ?></div>
 				<div class="bsr-card-sub"><?php /* translators: %s: relative time, such as "5 mins ago" */ printf( esc_html__( 'since %s', 'bot-storm-radar' ), esc_html( self::ago( (int) $state['since'] ) ) ); ?></div>
 				<div class="bsr-card-sub"><?php /* translators: 1: storm score of the last minute, 2: number of storms */ printf( esc_html__( 'last score %1$s, %2$d storms so far', 'bot-storm-radar' ), esc_html( (string) (int) $state['last_score'] ), (int) $state['storms'] ); ?></div>
+				<?php $stale = self::state_freshness( $rows ); ?>
+				<?php if ( '' !== $stale ) : ?>
+					<div class="bsr-card-sub bsr-danger"><?php echo esc_html( $stale ); ?></div>
+				<?php endif; ?>
 			</div>
 			<div class="bsr-card">
 				<div class="bsr-card-label"><?php esc_html_e( 'Last finished minute', 'bot-storm-radar' ); ?></div>
@@ -815,6 +819,9 @@ class BotStormRadar_Admin {
 					<div class="bsr-card-sub"><?php /* translators: 1: asset ratio, 2: number of distinct user agents, 3: number of networks */ printf( esc_html__( 'asset ratio %1$s, %2$d user agents, %3$d networks', 'bot-storm-radar' ), esc_html( null === $last['asset_ratio'] ? '–' : BotStormRadar_Metrics::fmt( $last['asset_ratio'] ) ), (int) $last['uas'], (int) $last['nets'] ); ?></div>
 					<?php if ( (int) ( $last['refused'] ?? 0 ) > 0 ) : ?>
 						<div class="bsr-card-sub"><?php /* translators: %d: number of requests */ printf( esc_html__( '%d refused by the web server (403, 429, 444), not counted', 'bot-storm-radar' ), (int) $last['refused'] ); ?></div>
+					<?php endif; ?>
+					<?php if ( ! empty( $last['incomplete'] ) ) : ?>
+						<div class="bsr-card-sub bsr-danger"><?php esc_html_e( 'Incomplete minute: the counter store was full and some counters could not be stored. It does not change the state or the baseline, and it bans nobody.', 'bot-storm-radar' ); ?></div>
 					<?php endif; ?>
 					<div class="bsr-card-sub"><?php echo esc_html( wp_date( get_option( 'time_format' ), (int) $last['m'] * 60 ) ); ?></div>
 				<?php elseif ( $is_site ) : ?>
@@ -836,6 +843,15 @@ class BotStormRadar_Admin {
 				<div class="bsr-card-sub <?php echo 'transient' === $backend ? 'bsr-danger' : ''; ?>"><strong><?php esc_html_e( 'Counters:', 'bot-storm-radar' ); ?></strong> <?php echo esc_html( BotStormRadar_Counters::backend_label() ); ?>
 					<?php if ( 'transient' === $backend ) : ?>
 						<br /><?php esc_html_e( 'The fallback writes to the database on every request and can lose counts under load. Install a persistent object cache (Redis, Memcached) or enable APCu.', 'bot-storm-radar' ); ?>
+						<?php
+						$incomplete = 0;
+						foreach ( $rows as $r ) {
+							$incomplete += empty( $r['incomplete'] ) ? 0 : 1;
+						}
+						?>
+						<?php if ( $incomplete > 0 ) : ?>
+							<br /><?php /* translators: %d: number of minutes */ printf( esc_html( _n( '%d minute of the last 24 hours was incomplete because the fallback was full. Such a minute changes neither the state nor the baseline.', '%d minutes of the last 24 hours were incomplete because the fallback was full. Such minutes change neither the state nor the baseline.', $incomplete, 'bot-storm-radar' ) ), (int) $incomplete ); ?>
+						<?php endif; ?>
 					<?php endif; ?>
 				</div>
 				<?php
@@ -1097,7 +1113,7 @@ class BotStormRadar_Admin {
 			}
 			$bh = (int) round( ( (int) $r['ips'] / $max_ip ) * ( $h - 20 ) );
 			if ( $bh > 0 ) {
-				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( sprintf( '%s: %d addresses, %d requests, score %d', wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] ) ) );
+				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( sprintf( empty( $r['incomplete'] ) ? '%s: %d addresses, %d requests, score %d' : '%s: %d addresses, %d requests, score %d (incomplete)', wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] ) ) );
 			}
 			$points[] = sprintf( '%d,%d', $x, $h - (int) round( ( (int) $r['score'] / 100 ) * ( $h - 20 ) ) );
 		}
@@ -1294,6 +1310,9 @@ class BotStormRadar_Admin {
 		if ( $last ) {
 			/* translators: 1: storm score, 2: number of requests, 3: number of distinct addresses */
 			printf( '<p>%s</p>', esc_html( sprintf( __( 'Last minute: score %1$d, %2$d requests from %3$d addresses.', 'bot-storm-radar' ), (int) $last['score'], (int) $last['total'], (int) $last['ips'] ) ) );
+			if ( ! empty( $last['incomplete'] ) ) {
+				echo '<p class="bsr-danger">' . esc_html__( 'That minute is incomplete: the counter store was full.', 'bot-storm-radar' ) . '</p>';
+			}
 		}
 		if ( is_array( $state['last_storm'] ) ) {
 			$ls = $state['last_storm'];
@@ -1764,6 +1783,46 @@ class BotStormRadar_Admin {
 	 */
 	private static function fmt_or_dash( $v, $d = 2 ) {
 		return null === $v ? __( 'not learned yet', 'bot-storm-radar' ) : BotStormRadar_Metrics::fmt( $v, $d );
+	}
+
+	/**
+	 * Say how old the state is when the latest minutes are incomplete. An incomplete minute (counter store full) does not move the state, so the state shown was last judged from the newest complete minute.
+	 *
+	 * @param array $rows Minute rows by minute number, oldest first.
+	 * @return string The sentence, or '' when the latest minute is complete or there are no rows.
+	 */
+	public static function state_freshness( array $rows ) {
+		if ( empty( $rows ) ) {
+			return '';
+		}
+		$last = end( $rows );
+		if ( empty( $last['incomplete'] ) ) {
+			return '';
+		}
+		$complete = 0;
+		$waiting  = 0;
+		foreach ( array_reverse( $rows, true ) as $m => $row ) {
+			if ( empty( $row['incomplete'] ) ) {
+				$complete = (int) $m;
+				break;
+			}
+			++$waiting;
+		}
+		if ( 0 === $complete ) {
+			return __( 'No complete minute in the last 24 hours: the counter store was full in every one of them, so this state has not been judged again in that time.', 'bot-storm-radar' );
+		}
+		return sprintf(
+			/* translators: 1: time of day, 2: relative time, such as "5 mins ago", 3: number of minutes */
+			_n(
+				'Last judged from the minute at %1$s (%2$s). The %3$d minute since then is incomplete and does not move the state.',
+				'Last judged from the minute at %1$s (%2$s). The %3$d minutes since then are incomplete and do not move the state.',
+				$waiting,
+				'bot-storm-radar'
+			),
+			wp_date( get_option( 'time_format' ), $complete * 60 ),
+			self::ago( $complete * 60 + 60 ),
+			$waiting
+		);
 	}
 
 	/**
