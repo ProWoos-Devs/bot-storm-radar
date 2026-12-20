@@ -73,6 +73,7 @@ class Bot_Storm_Radar {
 		require_once $dir . 'class-botstormradar-baseline.php';
 		require_once $dir . 'interface-botstormradar-actions.php';
 		require_once $dir . 'class-botstormradar-actions-log.php';
+		require_once $dir . 'class-botstormradar-mail-filter.php';
 		require_once $dir . 'class-botstormradar-storm.php';
 		require_once $dir . 'class-botstormradar-error-burst.php';
 		require_once $dir . 'class-botstormradar-overflow.php';
@@ -268,6 +269,7 @@ class Bot_Storm_Radar {
 			'alert_on_warning'          => 1,
 			'alert_on_storm'            => 1,
 			'alert_on_calm'             => 1,
+			'alert_filter'              => 0,
 			'warning_threshold'         => 40,
 			'storm_threshold'           => 60,
 			'warning_minutes'           => 1,

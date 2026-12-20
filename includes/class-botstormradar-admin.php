@@ -130,6 +130,11 @@ class BotStormRadar_Admin {
 				printf( '<label><input type="checkbox" name="%1$s[%2$s]" value="1" %3$s /> %4$s</label><br />', esc_attr( Bot_Storm_Radar::OPTION_KEY ), esc_attr( $k ), checked( 1, (int) BotStormRadar_Helpers::opt( $k, 1 ), false ), esc_html( $label ) );
 			}
 		}, self::PAGE, 'botstormradar_alerts' );
+		add_settings_field( 'alert_filter', __( 'Mail filter', 'bot-storm-radar' ), function () {
+			printf( '<label><input type="checkbox" name="%1$s[alert_filter]" value="1" %2$s /> %3$s</label>', esc_attr( Bot_Storm_Radar::OPTION_KEY ), checked( 1, (int) BotStormRadar_Helpers::opt( 'alert_filter', 0 ), false ), esc_html__( 'Limit warning and storm emails to heavy traffic or performance problems', 'bot-storm-radar' ) );
+			/* translators: %d: number of distinct addresses in one minute */
+			echo '<p class="description">' . esc_html( sprintf( __( 'A warning or storm email waits until a minute of the episode is still suspicious and meets at least one of these: the error-pressure storm trigger, a 5xx response, or %d distinct addresses. The all-clear follows only when such an email went out. Detection and states do not change. While this is off, the timeline shows what the filter would have done. Log sources are not filtered.', 'bot-storm-radar' ), BotStormRadar_Mail_Filter::NOTABLE_IPS ) ) . '</p>';
+		}, self::PAGE, 'botstormradar_alerts' );
 
 		add_settings_section( 'botstormradar_proxies', __( 'Client addresses', 'bot-storm-radar' ), function () {
 			$cf_count   = count( BotStormRadar_Client_IP::cloudflare_ranges() );
@@ -282,7 +287,7 @@ class BotStormRadar_Admin {
 			}
 			$out['email_recipients'] = implode( ', ', $valid );
 		}
-		foreach ( [ 'alert_on_warning', 'alert_on_storm', 'alert_on_calm', 'trust_all_forwarding', 'probe_refusal', 'list_updates', 'bot_dns', 'cache_check_daily' ] as $k ) {
+		foreach ( [ 'alert_on_warning', 'alert_on_storm', 'alert_on_calm', 'alert_filter', 'trust_all_forwarding', 'probe_refusal', 'list_updates', 'bot_dns', 'cache_check_daily' ] as $k ) {
 			$out[ $k ] = empty( $input[ $k ] ) ? 0 : 1;
 		}
 		// Usage reports: the form sends 'yes' or nothing. An unchecked box
@@ -1206,11 +1211,16 @@ class BotStormRadar_Admin {
 		}
 		echo '<table class="widefat striped bsr-table"><thead><tr><th>' . esc_html__( 'When', 'bot-storm-radar' ) . '</th><th>' . esc_html__( 'Transition', 'bot-storm-radar' ) . '</th><th>' . esc_html__( 'Why', 'bot-storm-radar' ) . '</th></tr></thead><tbody>';
 		foreach ( $log as $t ) {
-			if ( ! empty( $t['burst'] ) || ! empty( $t['overflow'] ) ) {
+			if ( ! empty( $t['burst'] ) || ! empty( $t['overflow'] ) || ! empty( $t['mail'] ) ) {
+				if ( ! empty( $t['mail'] ) ) {
+					$pill = empty( $t['trial'] ) ? __( 'Mail', 'bot-storm-radar' ) : __( 'Mail (trial)', 'bot-storm-radar' );
+				} else {
+					$pill = empty( $t['overflow'] ) ? __( '5xx burst', 'bot-storm-radar' ) : __( 'Counters full', 'bot-storm-radar' );
+				}
 				printf(
 					'<tr><td class="bsr-nowrap">%s</td><td class="bsr-nowrap"><span class="bsr-pill bsr-pill-burst">%s</span></td><td>%s</td></tr>',
 					esc_html( wp_date( 'Y-m-d H:i', (int) $t['at'] ) ),
-					empty( $t['overflow'] ) ? esc_html__( '5xx burst', 'bot-storm-radar' ) : esc_html__( 'Counters full', 'bot-storm-radar' ),
+					esc_html( $pill ),
 					esc_html( (string) $t['explanation'] )
 				);
 				continue;
