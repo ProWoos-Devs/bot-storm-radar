@@ -805,6 +805,10 @@ class BotStormRadar_Admin {
 				<div class="bsr-state-name"><?php echo esc_html( $labels[ $state['state'] ] ?? $state['state'] ); ?></div>
 				<div class="bsr-card-sub"><?php /* translators: %s: relative time, such as "5 mins ago" */ printf( esc_html__( 'since %s', 'bot-storm-radar' ), esc_html( self::ago( (int) $state['since'] ) ) ); ?></div>
 				<div class="bsr-card-sub"><?php /* translators: 1: storm score of the last minute, 2: number of storms */ printf( esc_html__( 'last score %1$s, %2$d storms so far', 'bot-storm-radar' ), esc_html( (string) (int) $state['last_score'] ), (int) $state['storms'] ); ?></div>
+				<?php $stale = self::state_freshness( $rows ); ?>
+				<?php if ( '' !== $stale ) : ?>
+					<div class="bsr-card-sub bsr-danger"><?php echo esc_html( $stale ); ?></div>
+				<?php endif; ?>
 			</div>
 			<div class="bsr-card">
 				<div class="bsr-card-label"><?php esc_html_e( 'Last finished minute', 'bot-storm-radar' ); ?></div>
@@ -1779,6 +1783,46 @@ class BotStormRadar_Admin {
 	 */
 	private static function fmt_or_dash( $v, $d = 2 ) {
 		return null === $v ? __( 'not learned yet', 'bot-storm-radar' ) : BotStormRadar_Metrics::fmt( $v, $d );
+	}
+
+	/**
+	 * Say how old the state is when the latest minutes are incomplete. An incomplete minute (counter store full) does not move the state, so the state shown was last judged from the newest complete minute.
+	 *
+	 * @param array $rows Minute rows by minute number, oldest first.
+	 * @return string The sentence, or '' when the latest minute is complete or there are no rows.
+	 */
+	public static function state_freshness( array $rows ) {
+		if ( empty( $rows ) ) {
+			return '';
+		}
+		$last = end( $rows );
+		if ( empty( $last['incomplete'] ) ) {
+			return '';
+		}
+		$complete = 0;
+		$waiting  = 0;
+		foreach ( array_reverse( $rows, true ) as $m => $row ) {
+			if ( empty( $row['incomplete'] ) ) {
+				$complete = (int) $m;
+				break;
+			}
+			++$waiting;
+		}
+		if ( 0 === $complete ) {
+			return __( 'No complete minute in the last 24 hours: the counter store was full in every one of them, so this state has not been judged again in that time.', 'bot-storm-radar' );
+		}
+		return sprintf(
+			/* translators: 1: time of day, 2: relative time, such as "5 mins ago", 3: number of minutes */
+			_n(
+				'Last judged from the minute at %1$s (%2$s). The %3$d minute since then is incomplete and does not move the state.',
+				'Last judged from the minute at %1$s (%2$s). The %3$d minutes since then are incomplete and do not move the state.',
+				$waiting,
+				'bot-storm-radar'
+			),
+			wp_date( get_option( 'time_format' ), $complete * 60 ),
+			self::ago( $complete * 60 + 60 ),
+			$waiting
+		);
 	}
 
 	/**
