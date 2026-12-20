@@ -255,8 +255,12 @@ class BotStormRadar_Mail_Filter {
 	 *    once a minute qualified, never send again;
 	 *  - held, filter on: send once a minute qualified;
 	 *  - held, filter switched off since: send now, as without the filter.
+	 *
+	 * @param bool $held_only Only the held levels: at the end of an episode a
+	 *                        trial level is settled by close(), as the
+	 *                        filter would settle it.
 	 */
-	public static function flush() {
+	public static function flush( $held_only = false ) {
 		$s = self::get_state();
 		if ( ! self::waiting( $s ) ) {
 			return;
@@ -277,6 +281,9 @@ class BotStormRadar_Mail_Filter {
 			}
 			$q      = $l['q'];
 			$direct = ! empty( $l['direct'] );
+			if ( $direct && $held_only ) {
+				continue;
+			}
 			// The owner may have switched this type of alert off since it was held.
 			if ( ! $direct && ! BotStormRadar_Helpers::opt( 'alert_on_' . $level, 1 ) ) {
 				$s['levels'][ $level ]['status'] = 'dropped';

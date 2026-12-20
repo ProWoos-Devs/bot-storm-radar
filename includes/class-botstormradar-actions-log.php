@@ -91,7 +91,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 		// before the all-clear once the filter is off; a warning that ends
 		// in calm is over and stays unsent.
 		if ( $filtered && ! BotStormRadar_Mail_Filter::enabled() && in_array( $ctx['from'], array( 'cooling', 'storm' ), true ) ) {
-			BotStormRadar_Mail_Filter::flush();
+			BotStormRadar_Mail_Filter::flush( true );
 		}
 		if ( $this->mails( $ctx ) && 'calm' === $ctx['to'] && in_array( $ctx['from'], array( 'cooling', 'storm' ), true ) && BotStormRadar_Helpers::opt( 'alert_on_calm', 1 ) ) {
 			// With the filter on, the all-clear needs a mail of the episode
