@@ -34,9 +34,11 @@ class BotStormRadar_Inline_Gate {
 
 	/**
 	 * The server variables the decision reads besides the address headers
-	 * (BotStormRadar_IP_Resolver::SERVER_KEYS).
+	 * (BotStormRadar_IP_Resolver::SERVER_KEYS): the path and script, and the
+	 * Fetch Metadata and RFC 7239 headers BotStormRadar_Decision::withheld()
+	 * reads.
 	 */
-	const SERVER_KEYS = array( 'REQUEST_URI', 'SCRIPT_FILENAME' );
+	const SERVER_KEYS = array( 'REQUEST_URI', 'SCRIPT_FILENAME', 'HTTP_SEC_FETCH_SITE', 'HTTP_SEC_FETCH_DEST', 'HTTP_FORWARDED' );
 
 	/**
 	 * Whether this build refuses inside the plugin: only when it has no early
@@ -120,7 +122,8 @@ class BotStormRadar_Inline_Gate {
 		if ( 'pass' === $d['action'] ) {
 			return $d;
 		}
-		$ip = false === $d['ip'] ? '' : (string) $d['ip'];
+		// A probe withheld from bans (#162) is counted without its address.
+		$ip = ( false === $d['ip'] || '' !== ( $d['withheld'] ?? '' ) ) ? '' : (string) $d['ip'];
 		$m  = BotStormRadar_Helpers::minute( $now );
 		$p  = 'm:' . $m . ':';
 		if ( 'probe' === $d['action'] ) {
@@ -196,6 +199,11 @@ class BotStormRadar_Inline_Gate {
 		}
 		if ( isset( $_SERVER['SCRIPT_FILENAME'] ) && is_string( $_SERVER['SCRIPT_FILENAME'] ) ) {
 			$out['SCRIPT_FILENAME'] = substr( sanitize_text_field( wp_unslash( $_SERVER['SCRIPT_FILENAME'] ) ), 0, 2048 );
+		}
+		foreach ( array( 'HTTP_SEC_FETCH_SITE', 'HTTP_SEC_FETCH_DEST', 'HTTP_FORWARDED' ) as $k ) {
+			if ( isset( $_SERVER[ $k ] ) && is_string( $_SERVER[ $k ] ) ) {
+				$out[ $k ] = substr( sanitize_text_field( wp_unslash( $_SERVER[ $k ] ) ), 0, 512 );
+			}
 		}
 		return $out;
 	}

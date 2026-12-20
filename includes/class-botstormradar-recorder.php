@@ -143,15 +143,20 @@ class BotStormRadar_Recorder {
 	/**
 	 * Page 404s per address and minute (assets are their own class and never
 	 * get here). The request that reaches the count trips, once per minute.
-	 * Live requests only; log sources never trip.
+	 * Live requests only; log sources never trip. A 404 that a page embedded
+	 * or an unknown forwarder sent is not counted (#162).
 	 *
-	 * @param array $e
+	 * @param array      $e
+	 * @param array|null $server Server variables, BotStormRadar_Inline_Gate::server() when null.
 	 * @return string BotStormRadar_Trips::trip() result, or ''.
 	 */
-	public static function trip_404( array $e ) {
+	public static function trip_404( array $e, $server = null ) {
 		$count = BotStormRadar_Trips::settings()['404']['count'];
 		$ip    = (string) ( $e['ip'] ?? '' );
 		if ( $count <= 0 || '' === $ip ) {
+			return '';
+		}
+		if ( '' !== BotStormRadar_Decision::withheld( is_array( $server ) ? $server : BotStormRadar_Inline_Gate::server(), BotStormRadar_Client_IP::trust_config() ) ) {
 			return '';
 		}
 		$minute = BotStormRadar_Helpers::minute();

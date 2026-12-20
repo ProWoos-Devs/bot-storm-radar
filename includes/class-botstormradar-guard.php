@@ -18,7 +18,14 @@
  *   - the allowlist (Settings, "Never ban");
  *   - administrator addresses seen on an authenticated wp-admin request in
  *     the last 24 hours;
- *   - addresses with a verified search-bot verdict.
+ *   - addresses with a verified search-bot verdict;
+ *   - every address while IP rules are suspended: an undeclared proxy seems
+ *     to sit in front of the site (BotStormRadar_Client_IP), so the address
+ *     PHP sees may be the proxy's and a ban could refuse everyone behind it
+ *     (#162). Existing bans stop applying too, because the projection asks
+ *     again. When the owner declares or dismisses the proxy, the generation
+ *     is raised and the gates are rebuilt, so the suspension takes effect
+ *     and ends at once.
  * A range is refused when it overlaps any protected entry.
  *
  * The protected lists reach the gate through the state file; the guard fires
@@ -61,6 +68,77 @@ class BotStormRadar_Guard {
 		// Zero accepted arguments: do_action() passes an empty string otherwise,
 		// which note_admin() would take as its time.
 		add_action( 'admin_init', array( __CLASS__, 'note_admin' ), 1, 0 );
+		$option = BotStormRadar_Client_IP::SUSPECT_OPTION;
+		add_action( 'add_option_' . $option, array( __CLASS__, 'suspect_added' ), 10, 2 );
+		add_action( 'update_option_' . $option, array( __CLASS__, 'suspect_updated' ), 10, 2 );
+		add_action( 'delete_option', array( __CLASS__, 'suspect_deleting' ), 10, 1 );
+		add_action( 'deleted_option', array( __CLASS__, 'suspect_deleted' ), 10, 1 );
+	}
+
+	/**
+	 * Whether a stored suspect record suspends the IP rules.
+	 *
+	 * @param mixed $record
+	 * @return bool
+	 */
+	private static function suspends( $record ) {
+		return is_array( $record ) && ! empty( $record['ip'] ) && (int) ( $record['hits'] ?? 0 ) >= BotStormRadar_Client_IP::SUSPECT_HITS;
+	}
+
+	/**
+	 * Whether the suspect record being deleted suspended the rules.
+	 *
+	 * @var bool
+	 */
+	private static $was_suspended = false;
+
+	/**
+	 * The suspension started or ended: void provisional bans decided before
+	 * it and rebuild what the gates decide with.
+	 */
+	private static function suspension_changed() {
+		BotStormRadar_Bans::bump_generation();
+		/** Fires when a protected address appears (the state file rebuilds). */
+		do_action( 'botstormradar_protected_changed' );
+	}
+
+	/**
+	 * @param string $option
+	 * @param mixed  $value
+	 */
+	public static function suspect_added( $option, $value ) {
+		if ( self::suspends( $value ) ) {
+			self::suspension_changed();
+		}
+	}
+
+	/**
+	 * @param mixed $old_value
+	 * @param mixed $value
+	 */
+	public static function suspect_updated( $old_value, $value ) {
+		if ( self::suspends( $old_value ) !== self::suspends( $value ) ) {
+			self::suspension_changed();
+		}
+	}
+
+	/**
+	 * @param string $option
+	 */
+	public static function suspect_deleting( $option ) {
+		if ( BotStormRadar_Client_IP::SUSPECT_OPTION === $option ) {
+			self::$was_suspended = self::suspends( get_option( $option ) );
+		}
+	}
+
+	/**
+	 * @param string $option
+	 */
+	public static function suspect_deleted( $option ) {
+		if ( BotStormRadar_Client_IP::SUSPECT_OPTION === $option && self::$was_suspended ) {
+			self::$was_suspended = false;
+			self::suspension_changed();
+		}
 	}
 
 	/**
@@ -77,12 +155,15 @@ class BotStormRadar_Guard {
 	 *
 	 * @param string   $ip
 	 * @param int|null $prefix_len
-	 * @return string invalid | too-wide | private | cloudflare | proxy | allowlist | admin | bot | ''
+	 * @return string invalid | suspended | too-wide | private | cloudflare | proxy | allowlist | admin | bot | ''
 	 */
 	public static function refusal( $ip, $prefix_len = null ) {
 		$key = BotStormRadar_Bans::key( $ip, $prefix_len );
 		if ( null === $key ) {
 			return 'invalid';
+		}
+		if ( BotStormRadar_Client_IP::ip_rules_suspended() ) {
+			return 'suspended';
 		}
 		$net    = $key['ip_text'];
 		$v6     = false !== strpos( $net, ':' );

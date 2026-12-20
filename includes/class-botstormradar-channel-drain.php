@@ -201,6 +201,7 @@ class BotStormRadar_Channel_Drain {
 	private static function count_result( $r, array &$st ) {
 		$map      = array(
 			'banned'       => 'trips',
+			'active'       => 'active',
 			'would'        => 'wouldban',
 			'pending'      => 'pending',
 			'guarded'      => 'guarded',
@@ -386,7 +387,8 @@ class BotStormRadar_Channel_Drain {
 	/**
 	 * @return array last_drain, minutes, events, late, lost, full, channel,
 	 *               trips (ban rows written), wouldban, overridden (voided by an
-	 *               administrative change), guarded (refused by the guard)
+	 *               administrative change), guarded (refused by the guard),
+	 *               active (the address was already banned, #162)
 	 */
 	public static function status() {
 		$s = get_option( self::STATUS_OPTION, array() );
@@ -405,6 +407,7 @@ class BotStormRadar_Channel_Drain {
 				'overridden' => 0,
 				'guarded'    => 0,
 				'pending'    => 0,
+				'active'     => 0,
 			)
 		);
 	}
