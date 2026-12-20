@@ -21,30 +21,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 interface BotStormRadar_Actions {
 
 	/**
-	 * Handle the move to warning.
-	 *
-	 * @param array $ctx Context of the state change.
+	 * @param array $ctx
 	 */
 	public function on_warning( array $ctx );
 
 	/**
-	 * Handle the move to storm.
-	 *
-	 * @param array $ctx Context of the state change.
+	 * @param array $ctx
 	 */
 	public function on_storm( array $ctx );
 
 	/**
-	 * Handle the move to cooling.
-	 *
-	 * @param array $ctx Context of the state change.
+	 * @param array $ctx
 	 */
 	public function on_cooling( array $ctx );
 
 	/**
-	 * Handle the return to calm.
-	 *
-	 * @param array $ctx Context of the state change.
+	 * @param array $ctx
 	 */
 	public function on_calm( array $ctx );
 
@@ -52,14 +44,14 @@ interface BotStormRadar_Actions {
 	 * A storm persisted with the current rung engaged; engage the next.
 	 *
 	 * @param int   $rung 1-based.
-	 * @param array $ctx  Context of the state change.
+	 * @param array $ctx
 	 */
 	public function escalate( $rung, array $ctx );
 
 	/**
 	 * Stand every rung down.
 	 *
-	 * @param array $ctx Context of the state change.
+	 * @param array $ctx
 	 */
 	public function deescalate( array $ctx );
 }

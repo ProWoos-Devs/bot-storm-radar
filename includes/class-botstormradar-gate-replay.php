@@ -27,18 +27,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Dry run of the gate and the trips over web-server logs: what would have been refused and banned.
- */
 class BotStormRadar_Gate_Replay {
 
 	const REFUSED_STATUSES = array( 403, 429, 444 );
 
 	/**
-	 * Replay the logs through the gate and the trips and return what would have happened.
-	 *
-	 * @param string[] $files Log files to replay.
-	 * @param array    $opts  root, home, verify_bots.
+	 * @param string[] $files
+	 * @param array    $opts root, home, verify_bots, list
 	 * @return array Summary.
 	 */
 	public static function run( array $files, array $opts = array() ) {
@@ -184,9 +179,9 @@ class BotStormRadar_Gate_Replay {
 	/**
 	 * The last few paths an address asked for (evidence).
 	 *
-	 * @param array  $evidence Evidence recorded for the ban.
-	 * @param string $ip       IP address.
-	 * @param string $target   Requested path, with any query string.
+	 * @param array  $evidence
+	 * @param string $ip
+	 * @param string $target
 	 */
 	private static function note( array &$evidence, $ip, $target ) {
 		$evidence[ $ip ][] = substr( (string) strtok( (string) $target, '?' ), 0, 120 );
@@ -196,9 +191,10 @@ class BotStormRadar_Gate_Replay {
 	}
 
 	/**
-	 * Parsed lines of every file merged in time order (each file is in order itself). Yields null for a line that does not parse.
+	 * Parsed lines of every file merged in time order (each file is in order
+	 * itself). Yields null for a line that does not parse.
 	 *
-	 * @param string[] $files Log files to read.
+	 * @param string[] $files
 	 * @return Generator
 	 */
 	public static function lines( array $files ) {

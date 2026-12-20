@@ -16,16 +16,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-/**
- * Names the kind of each request (page, asset, REST, login and so on), once per request.
- */
 class BotStormRadar_Classifier {
 
 	const ASSET_EXTENSIONS = array( 'css', 'js', 'mjs', 'map', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'ico', 'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp4', 'webm', 'mp3', 'pdf', 'txt', 'xml' );
 
 	/**
-	 * The class and detail resolved for this request.
-	 *
 	 * @var array|null {class, detail}
 	 */
 	private static $result = null;
@@ -42,8 +37,6 @@ class BotStormRadar_Classifier {
 	}
 
 	/**
-	 * Return the class of the current request.
-	 *
 	 * @return string
 	 */
 	public static function get_class() {
@@ -51,8 +44,6 @@ class BotStormRadar_Classifier {
 	}
 
 	/**
-	 * Return the detail of the current request's class.
-	 *
 	 * @return string
 	 */
 	public static function get_detail() {
@@ -60,8 +51,6 @@ class BotStormRadar_Classifier {
 	}
 
 	/**
-	 * Return the class and detail of the current request, working them out on the first call.
-	 *
 	 * @return array {class: string, detail: string}
 	 */
 	public static function get() {
@@ -101,9 +90,8 @@ class BotStormRadar_Classifier {
 	/**
 	 * Override the resolved class (beacon, late 404 detection).
 	 *
-	 * @param string $request_class Class to record for this request, such as "beacon" or "404".
-	 * @param string $detail        Optional detail for the class, such as "feed".
-	 * @return void
+	 * @param string $request_class
+	 * @param string $detail
 	 */
 	public static function set( $request_class, $detail = '' ) {
 		self::$result = array(
@@ -155,10 +143,11 @@ class BotStormRadar_Classifier {
 	}
 
 	/**
-	 * Whether a lower-case request path ends with one of the endpoint paths (the site's base path or a language prefix may come before it).
+	 * Whether a lower-case request path ends with one of the endpoint paths
+	 * (the site's base path or a language prefix may come before it).
 	 *
-	 * @param string $lower Lower-case request path.
-	 * @param string $name  Endpoint name, a key of endpoint_paths().
+	 * @param string $lower
+	 * @param string $name
 	 * @return bool
 	 */
 	private static function is_endpoint( $lower, $name ) {
