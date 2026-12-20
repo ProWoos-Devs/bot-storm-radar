@@ -66,7 +66,7 @@ class BotStormRadar_Email_Alerts {
 			$body[] = sprintf( 'Refused by the web server (403, 429, 444), not counted: %d', (int) $m['refused'] );
 		}
 		if ( ! empty( $m['top_class'] ) ) {
-			$body[] = sprintf( 'Busiest sensitive endpoint class: %s (%s of requests)', $m['top_class'], self::pct( $m['concentration'] ?? 0 ) );
+			$body[] = sprintf( 'Busiest sensitive endpoint class: %s (%s of requests)', $m['top_class'], self::pct( $m['conc'] ?? 0 ) );
 		}
 		if ( ! empty( $m['classes'] ) && is_array( $m['classes'] ) ) {
 			arsort( $m['classes'] );

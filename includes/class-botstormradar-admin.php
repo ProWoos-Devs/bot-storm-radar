@@ -1055,8 +1055,13 @@ class BotStormRadar_Admin {
 			}
 			$bh = (int) round( ( (int) $r['ips'] / $max_ip ) * ( $h - 20 ) );
 			if ( $bh > 0 ) {
-				/* translators: 1: time of day, 2: number of distinct addresses, 3: number of requests, 4: storm score */
-				$title = empty( $r['incomplete'] ) ? __( '%1$s: %2$d addresses, %3$d requests, score %4$d', 'bot-storm-radar' ) : __( '%1$s: %2$d addresses, %3$d requests, score %4$d (incomplete)', 'bot-storm-radar' );
+				if ( empty( $r['incomplete'] ) ) {
+					/* translators: 1: time of day, 2: number of distinct addresses, 3: number of requests, 4: storm score */
+					$title = __( '%1$s: %2$d addresses, %3$d requests, score %4$d', 'bot-storm-radar' );
+				} else {
+					/* translators: 1: time of day, 2: number of distinct addresses, 3: number of requests, 4: storm score */
+					$title = __( '%1$s: %2$d addresses, %3$d requests, score %4$d (incomplete)', 'bot-storm-radar' );
+				}
 				$title = sprintf( $title, wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] );
 				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( $title ) );
 			}
