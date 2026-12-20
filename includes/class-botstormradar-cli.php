@@ -58,12 +58,12 @@ class BotStormRadar_CLI {
 				continue;
 			}
 			/* translators: %s: files and what happened to them, such as "access.log rotated" */
-			$files   = empty( $sum['events'] ) ? '' : sprintf( __( ', files: %s', 'bot-storm-radar' ), self::events( $sum['events'] ) );
-			$stopped = empty( $sum['stopped'] ) ? '' : __( ', stopped at the read budget', 'bot-storm-radar' );
+			$files   = empty( $sum['events'] ) ? '' : ' ' . sprintf( __( 'Files: %s.', 'bot-storm-radar' ), self::events( $sum['events'] ) );
+			$stopped = empty( $sum['stopped'] ) ? '' : ' ' . __( 'Stopped at the read budget.', 'bot-storm-radar' );
 			WP_CLI::log(
 				sprintf(
-				/* translators: 1: log source id, 2: run status, 3: minutes stored, 4: log lines read, 5: size read, 6: late lines, 7: unparsed lines, 8: refused requests, 9: optional ", files: ..." part, 10: optional ", stopped at the read budget" part, 11: milliseconds */
-					__( '%1$s: %2$s, %3$d minutes, %4$d lines, %5$s read, %6$d late, %7$d unparsed, %8$d refused%9$s%10$s, %11$d ms.', 'bot-storm-radar' ),
+				/* translators: 1: log source id, 2: run status, 3: minutes stored, 4: log lines read, 5: size read, 6: late lines, 7: unparsed lines, 8: refused requests, 9: milliseconds */
+					__( '%1$s: %2$s, %3$d minutes, %4$d lines, %5$s read, %6$d late, %7$d unparsed, %8$d refused, %9$d ms.', 'bot-storm-radar' ),
 					$id,
 					$sum['status'],
 					(int) ( $sum['minutes'] ?? 0 ),
@@ -72,10 +72,8 @@ class BotStormRadar_CLI {
 					(int) ( $sum['late'] ?? 0 ),
 					(int) ( $sum['bad'] ?? 0 ),
 					(int) ( $sum['refused'] ?? 0 ),
-					$files,
-					$stopped,
 					$ms
-				)
+				) . $files . $stopped
 			);
 		}
 		if ( $failed ) {
@@ -258,10 +256,13 @@ class BotStormRadar_CLI {
 		}
 		WP_CLI::log( sprintf( $trips_line, count( $s['trips'] ), $s['trip_addresses'], $s['protected_skip'], count( $s['pending'] ) ) );
 		foreach ( array_slice( $s['trips'], 0, max( 0, (int) ( $assoc['list'] ?? 30 ) ) ) as $t ) {
-			/* translators: %s: the search bot the address claims to be */
-			$claim = '' === $t['claim'] ? '' : sprintf( __( '  claims %s', 'bot-storm-radar' ), $t['claim'] );
-			/* translators: 1: date and time, 2: IP address, 3: reason, 4: time the ban ends, 5: optional "claims ..." part, 6: probed paths */
-			WP_CLI::log( '  ' . sprintf( __( '%1$s UTC  %2$-39s %3$-5s until %4$s%5$s  %6$s', 'bot-storm-radar' ), gmdate( 'Y-m-d H:i:s', $t['at'] ), $t['ip'], $t['reason'], gmdate( 'H:i', $t['until'] ), $claim, implode( ' ', $t['paths'] ) ) );
+			if ( '' === $t['claim'] ) {
+				/* translators: 1: date and time, 2: IP address, 3: reason, 4: time the ban ends, 5: probed paths */
+				WP_CLI::log( '  ' . sprintf( __( '%1$s UTC  %2$-39s %3$-5s until %4$s  %5$s', 'bot-storm-radar' ), gmdate( 'Y-m-d H:i:s', $t['at'] ), $t['ip'], $t['reason'], gmdate( 'H:i', $t['until'] ), implode( ' ', $t['paths'] ) ) );
+			} else {
+				/* translators: 1: date and time, 2: IP address, 3: reason, 4: time the ban ends, 5: the search bot the address claims to be, 6: probed paths */
+				WP_CLI::log( '  ' . sprintf( __( '%1$s UTC  %2$-39s %3$-5s until %4$s  claims %5$s  %6$s', 'bot-storm-radar' ), gmdate( 'Y-m-d H:i:s', $t['at'] ), $t['ip'], $t['reason'], gmdate( 'H:i', $t['until'] ), $t['claim'], implode( ' ', $t['paths'] ) ) );
+			}
 		}
 		foreach ( $s['pending'] as $ip => $claim ) {
 			/* translators: 1: IP address, 2: the search bot the address claims to be */

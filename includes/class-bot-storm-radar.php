@@ -238,7 +238,7 @@ class Bot_Storm_Radar {
 	}
 
 	/**
-	 * Undo what the plugin scheduled and installed: the early gate, scheduled events and the tick.
+	 * Undo what the plugin scheduled on activation: the tick and the daily events (and, in the GitHub build, the early gate).
 	 */
 	public function deactivate() {
 		// github-build-only:start

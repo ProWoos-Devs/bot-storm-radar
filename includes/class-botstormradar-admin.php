@@ -821,7 +821,7 @@ class BotStormRadar_Admin {
 						<div class="bsr-card-sub"><?php /* translators: %d: number of requests */ printf( esc_html__( '%d refused by the web server (403, 429, 444), not counted', 'bot-storm-radar' ), (int) $last['refused'] ); ?></div>
 					<?php endif; ?>
 					<?php if ( ! empty( $last['incomplete'] ) ) : ?>
-						<div class="bsr-card-sub bsr-danger"><?php esc_html_e( 'Incomplete minute: the counter store was full and some counters could not be stored. It does not change the state or the baseline, and it bans nobody.', 'bot-storm-radar' ); ?></div>
+						<div class="bsr-card-sub bsr-danger"><?php esc_html_e( 'Incomplete minute: the counter store was full and some counters could not be stored. It does not change the state or the baseline, and once the store is full no address is banned in it.', 'bot-storm-radar' ); ?></div>
 					<?php endif; ?>
 					<div class="bsr-card-sub"><?php echo esc_html( wp_date( get_option( 'time_format' ), (int) $last['m'] * 60 ) ); ?></div>
 				<?php elseif ( $is_site ) : ?>
@@ -904,8 +904,9 @@ class BotStormRadar_Admin {
 					}
 					$next = wp_next_scheduled( BotStormRadar_Tick::HOOK );
 					if ( $next ) {
+						echo '<br />';
 						/* translators: %s: relative time, such as "in 1 min" */
-						printf( esc_html__( ', next scheduled %s', 'bot-storm-radar' ), esc_html( self::ago( $next ) ) );
+						printf( esc_html__( 'Next run scheduled %s.', 'bot-storm-radar' ), esc_html( self::ago( $next ) ) );
 					}
 					?>
 				</div>
@@ -1113,7 +1114,10 @@ class BotStormRadar_Admin {
 			}
 			$bh = (int) round( ( (int) $r['ips'] / $max_ip ) * ( $h - 20 ) );
 			if ( $bh > 0 ) {
-				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( sprintf( empty( $r['incomplete'] ) ? '%s: %d addresses, %d requests, score %d' : '%s: %d addresses, %d requests, score %d (incomplete)', wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] ) ) );
+				/* translators: 1: time of day, 2: number of distinct addresses, 3: number of requests, 4: storm score */
+				$title = empty( $r['incomplete'] ) ? __( '%1$s: %2$d addresses, %3$d requests, score %4$d', 'bot-storm-radar' ) : __( '%1$s: %2$d addresses, %3$d requests, score %4$d (incomplete)', 'bot-storm-radar' );
+				$title = sprintf( $title, wp_date( 'H:i', (int) $m * 60 ), (int) $r['ips'], (int) $r['total'], (int) $r['score'] );
+				$bars .= sprintf( '<rect x="%d" y="%d" width="1" height="%d"><title>%s</title></rect>', $x, $h - $bh, $bh, esc_attr( $title ) );
 			}
 			$points[] = sprintf( '%d,%d', $x, $h - (int) round( ( (int) $r['score'] / 100 ) * ( $h - 20 ) ) );
 		}
@@ -1366,8 +1370,9 @@ class BotStormRadar_Admin {
 					/* translators: %s: relative time, such as "5 mins ago" */
 					printf( esc_html__( 'last ran %s', 'bot-storm-radar' ), esc_html( self::ago( (int) $lr['last_run'] ) ) );
 					if ( isset( $stats['lines'] ) ) {
+						echo '<br />';
 						/* translators: 1: log lines read, 2: minutes stored, 3: late lines, 4: unparsed lines, 5: refused requests */
-						printf( esc_html__( ', %1$d lines, %2$d minutes, %3$d late, %4$d unparsed, %5$d refused', 'bot-storm-radar' ), (int) $stats['lines'], (int) ( $stats['minutes'] ?? 0 ), (int) ( $stats['late'] ?? 0 ), (int) ( $stats['bad'] ?? 0 ), (int) ( $stats['refused'] ?? 0 ) );
+						printf( esc_html__( '%1$d lines, %2$d minutes, %3$d late, %4$d unparsed, %5$d refused', 'bot-storm-radar' ), (int) $stats['lines'], (int) ( $stats['minutes'] ?? 0 ), (int) ( $stats['late'] ?? 0 ), (int) ( $stats['bad'] ?? 0 ), (int) ( $stats['refused'] ?? 0 ) );
 					}
 					if ( ! empty( $stats['events'] ) ) {
 						$ev = [];

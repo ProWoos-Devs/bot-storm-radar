@@ -83,7 +83,7 @@ class BotStormRadar_Bans {
 	}
 
 	/**
-	 * Return the name of the table that tracks reports of bans to outside services.
+	 * Return the name of the table that holds one row per ban and enforcement layer (see the file header).
 	 *
 	 * @return string
 	 */

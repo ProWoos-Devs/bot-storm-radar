@@ -102,7 +102,7 @@ Yes. Cloudflare is recognized by its published address ranges. Another proxy has
 
 = Does it need an object cache? =
 
-No, but a persistent object cache (Redis, Memcached) or APCu is strongly recommended. Without one the counters fall back to transients in the database, and the Radar screen warns about it. The fallback holds 2,000 entries a minute; a busier minute is shown as incomplete and is not used for the baseline, the state or bans.
+No, but a persistent object cache (Redis, Memcached) or APCu is strongly recommended. Without one the counters fall back to transients in the database, and the Radar screen warns about it. The fallback holds 2,000 entries a minute; a busier minute is shown as incomplete and is not used for the baseline or the state, and no address is banned in it once the fallback is full. A swarm that fills the fallback in every minute therefore raises no alert on such a site.
 
 = Why does the Radar tab say it could not tell whether my pages are cached? =
 
@@ -138,10 +138,10 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 == Changelog ==
 
 = 0.8.2 =
-* Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state, sends no alert and bans no address. The state card says from which minute the state was last judged.
+* Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state and sends no alert, and from the moment the fallback is full no address is banned in that minute. The state card says from which minute the state was last judged.
 * Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17.
-* WP-CLI messages and three sentences that were built from parts can be translated.
-* Code quality, with no change in behavior: escaped table names, docblocks and the WordPress coding standards layout.
+* The messages of the WP-CLI commands ingest, replay and source, and the sentences that were built from parts, can be translated.
+* Code quality, with no change in behavior: docblocks, and the WordPress coding standards layout in most files.
 
 = 0.8.1 =
 * Usage reports: a report covers only the time after your yes. The first report no longer counts the day before it, and a storm that began before it is not reported.

@@ -1,6 +1,6 @@
 <?php
 /**
- * The v0.1 actions: log the transition and send the alert. Nothing is enforced.
+ * The default actions on a state change: send the alert. Nothing is enforced.
  *
  * @package Bot_Storm_Radar
  */
@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Default handler of storm state changes: logs each one and sends the alert mails.
+ * Default handler of storm state changes: sends the alert mails, and in the GitHub build notes each change in the debug log.
  */
 class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 
@@ -79,7 +79,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	 * @param array $ctx  Context of the state change.
 	 */
 	public function escalate( $rung, array $ctx ) {
-		$this->log( $ctx + array( 'note' => 'escalate rung ' . (int) $rung . ' (stubbed: nothing enforced in v0.1)' ) );
+		$this->log( $ctx + array( 'note' => 'escalate rung ' . (int) $rung ) );
 	}
 
 	/**
@@ -88,11 +88,11 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	 * @param array $ctx Context of the state change.
 	 */
 	public function deescalate( array $ctx ) {
-		$this->log( $ctx + array( 'note' => 'de-escalate (stubbed: nothing enforced in v0.1)' ) );
+		$this->log( $ctx + array( 'note' => 'de-escalate' ) );
 	}
 
 	/**
-	 * Write a state change to the PHP error log when WP_DEBUG is on.
+	 * Note a state change for debugging. The GitHub build writes it to the PHP error log when WP_DEBUG is on; the wordpress.org build keeps no such log, and the state change is recorded in the timeline either way.
 	 *
 	 * @param array $ctx Context of the state change.
 	 */
