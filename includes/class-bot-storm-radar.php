@@ -250,6 +250,11 @@ class Bot_Storm_Radar {
 		// Proxy sightings recorded before 0.9.0 are counted afresh.
 		if ( '' !== $stored && version_compare( $stored, '0.9.0', '<' ) ) {
 			delete_option( BotStormRadar_Client_IP::SUSPECT_OPTION );
+			$bsr_st = BotStormRadar_Storm::get_state();
+			$bsr_ao = BotStormRadar_Helpers::opt( 'alert_on_storm', 1 ) || BotStormRadar_Helpers::opt( 'alert_on_warning', 1 );
+			if ( 'calm' !== ( $bsr_st['state'] ?? 'calm' ) && $bsr_ao ) {
+				BotStormRadar_Mail_Filter::carry_over( (int) floor( time() / 60 ) );
+			}
 		}
 		// A new version brings a new gate: rebuild the state and the bundle.
 		BotStormRadar_Inline_Gate::store();

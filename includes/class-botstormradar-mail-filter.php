@@ -60,6 +60,22 @@ class BotStormRadar_Mail_Filter {
 	}
 
 	/**
+	 * An episode under way when the plugin is updated from a version without
+	 * the filter: its mail went out then, so the all-clear may follow.
+	 *
+	 * @param int $minute
+	 */
+	public static function carry_over( $minute ) {
+		$s = self::get_state();
+		if ( 0 === $s['ep'] ) {
+			$s['ep'] = (int) $minute;
+		}
+		$s['accepted'] = true;
+		$s['would']    = true;
+		self::save( $s );
+	}
+
+	/**
 	 * @param array $s
 	 */
 	private static function save( array $s ) {
@@ -242,6 +258,17 @@ class BotStormRadar_Mail_Filter {
 			}
 			$q      = $l['q'];
 			$direct = ! empty( $l['direct'] );
+			// The owner may have switched this type of alert off since it was held.
+			if ( ! $direct && ! BotStormRadar_Helpers::opt( 'alert_on_' . $level, 1 ) ) {
+				$s['levels'][ $level ]['status'] = 'dropped';
+				self::note( $level, null !== $q ? (int) $q['minute'] : (int) $l['ctx']['minute'], self::level_text( $level, 'switched_off' ), null, false );
+				// A warning set aside for this storm mail is due again.
+				$w = $s['levels']['warning'] ?? null;
+				if ( 'storm' === $level && is_array( $w ) && 'superseded' === $w['status'] && empty( $w['direct'] ) ) {
+					$s['levels']['warning']['status'] = 'pending';
+				}
+				continue;
+			}
 			if ( null === $q && ( $direct || $on ) ) {
 				continue;
 			}
@@ -264,12 +291,6 @@ class BotStormRadar_Mail_Filter {
 					'minute'         => $minute,
 					'why'            => (string) $q['why'],
 				);
-			}
-			// The owner may have switched this type of alert off since it was held.
-			if ( ! BotStormRadar_Helpers::opt( 'alert_on_' . $level, 1 ) ) {
-				$s['levels'][ $level ]['status'] = 'dropped';
-				self::note( $level, $minute, self::level_text( $level, 'switched_off' ), null, false );
-				continue;
 			}
 			if ( ! BotStormRadar_Sources::alert_recipients( BotStormRadar_Sources::SITE ) ) {
 				$s['levels'][ $level ]['status'] = 'failed';
