@@ -61,6 +61,19 @@ class BotStormRadar_Mail_Filter {
 	}
 
 	/**
+	 * Note the minute the episode began, before any alert of it.
+	 *
+	 * @param int $minute
+	 */
+	public static function begin( $minute ) {
+		$s = self::get_state();
+		if ( 0 === $s['ep'] ) {
+			$s['ep'] = (int) $minute;
+			self::save( $s );
+		}
+	}
+
+	/**
 	 * An episode under way when the plugin is updated from a version without
 	 * the filter runs to its end under the old rules: mails go out as they
 	 * did, whatever the setting.

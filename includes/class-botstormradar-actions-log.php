@@ -24,6 +24,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 
 	public function on_warning( array $ctx ) {
 		$this->log( $ctx );
+		$this->begin( $ctx );
 		// A warning that turns into a storm in the same minute is reported by
 		// the storm alert alone, unless storm alerts are switched off.
 		$merged = 'storm' === ( $ctx['continues_to'] ?? '' ) && BotStormRadar_Helpers::opt( 'alert_on_storm', 1 );
@@ -34,8 +35,20 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 
 	public function on_storm( array $ctx ) {
 		$this->log( $ctx );
+		$this->begin( $ctx );
 		if ( $this->mails( $ctx ) && BotStormRadar_Helpers::opt( 'alert_on_storm', 1 ) ) {
 			$this->alert( 'storm', $ctx );
+		}
+	}
+
+	/**
+	 * The episode starts when the state leaves calm, whichever alert is sent.
+	 *
+	 * @param array $ctx
+	 */
+	private function begin( array $ctx ) {
+		if ( 'calm' === ( $ctx['from'] ?? '' ) && $this->mails( $ctx ) && BotStormRadar_Mail_Filter::covers( $ctx ) ) {
+			BotStormRadar_Mail_Filter::begin( (int) $ctx['minute'] );
 		}
 	}
 
