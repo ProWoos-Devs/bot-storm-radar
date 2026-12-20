@@ -116,8 +116,11 @@ class BotStormRadar_Mail_Filter {
 	 * @param array  $ctx      Transition context.
 	 * @param bool   $direct   The mail was sent at the transition.
 	 * @param bool   $accepted A recipient accepted that mail.
+	 * @param bool   $aside    A warning folded into the storm mail of the same
+	 *                         minute: kept set aside, without a timeline entry,
+	 *                         in case storm emails are switched off.
 	 */
-	public static function hold( $level, array $ctx, $direct = false, $accepted = false ) {
+	public static function hold( $level, array $ctx, $direct = false, $accepted = false, $aside = false ) {
 		$s = self::get_state();
 		if ( 0 === $s['ep'] ) {
 			$s['ep'] = (int) $ctx['minute'];
@@ -146,12 +149,12 @@ class BotStormRadar_Mail_Filter {
 			return;
 		}
 		$s['levels'][ $level ] = array(
-			'status' => 'pending',
+			'status' => $aside ? 'superseded' : 'pending',
 			'direct' => (bool) $direct,
 			'ctx'    => self::light( $ctx ),
 			'q'      => null,
 		);
-		if ( ! $direct ) {
+		if ( ! $direct && ! $aside ) {
 			self::note( $level, $ctx['minute'], self::level_text( $level, 'held' ), null, false );
 		}
 		// A storm takes priority over a warning still waiting, unless that

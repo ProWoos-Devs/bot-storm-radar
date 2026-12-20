@@ -35,7 +35,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 				// Held too (or, with the filter off, kept for the trial), so it
 				// is due again if storm emails are switched off before the
 				// storm mail goes out.
-				BotStormRadar_Mail_Filter::hold( 'warning', $ctx, ! BotStormRadar_Mail_Filter::enabled() );
+				BotStormRadar_Mail_Filter::hold( 'warning', $ctx, ! BotStormRadar_Mail_Filter::enabled(), false, true );
 			}
 		}
 	}
