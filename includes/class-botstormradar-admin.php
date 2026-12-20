@@ -821,7 +821,7 @@ class BotStormRadar_Admin {
 						<div class="bsr-card-sub"><?php /* translators: %d: number of requests */ printf( esc_html__( '%d refused by the web server (403, 429, 444), not counted', 'bot-storm-radar' ), (int) $last['refused'] ); ?></div>
 					<?php endif; ?>
 					<?php if ( ! empty( $last['incomplete'] ) ) : ?>
-						<div class="bsr-card-sub bsr-danger"><?php esc_html_e( 'Incomplete minute: the counter store was full and some counters could not be stored. It does not change the state or the baseline, and once the store is full no address is banned in it.', 'bot-storm-radar' ); ?></div>
+						<div class="bsr-card-sub bsr-danger"><?php esc_html_e( 'Incomplete minute: the counter store was full and some counters could not be stored. It does not change the state or the baseline, and once the store is full a count of missing pages or probes reached in it bans no address.', 'bot-storm-radar' ); ?></div>
 					<?php endif; ?>
 					<div class="bsr-card-sub"><?php echo esc_html( wp_date( get_option( 'time_format' ), (int) $last['m'] * 60 ) ); ?></div>
 				<?php elseif ( $is_site ) : ?>

@@ -96,7 +96,7 @@ class BotStormRadar_Gate {
 	 *
 	 * @param string $dir   Path of the data directory.
 	 * @param string $ip    IP address.
-	 * @param array  $state Gate state, as the state file holds it.
+	 * @param array  $state The rules and bans the gate decides with.
 	 * @param int    $now   Unix timestamp.
 	 * @param string $ua    User agent.
 	 * @return string

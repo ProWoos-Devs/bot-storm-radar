@@ -10,12 +10,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Default handler of storm state changes: sends the alert mails, and in the GitHub build notes each change in the debug log.
+ * Default handler of storm state changes: sends the alert mails.
  */
 class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 
 	/**
-	 * A log source (a wiki read from the web-server log) mails once its baseline holds a full day; before that it only logs (BotStormRadar_Sources::alerts_ready).
+	 * A log source (a wiki read from the web-server log) mails once its baseline holds a full day; before that it stays silent (BotStormRadar_Sources::alerts_ready).
 	 *
 	 * @param array $ctx Context of the state change.
 	 * @return bool
@@ -25,7 +25,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	}
 
 	/**
-	 * Log the move to warning and send the warning alert, unless the storm alert covers it.
+	 * On the move to warning: send the warning alert, unless the storm alert covers it.
 	 *
 	 * @param array $ctx Context of the state change.
 	 */
@@ -40,7 +40,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	}
 
 	/**
-	 * Log the move to storm and send the storm alert.
+	 * On the move to storm: send the storm alert.
 	 *
 	 * @param array $ctx Context of the state change.
 	 */
@@ -52,7 +52,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	}
 
 	/**
-	 * Log the move to cooling.
+	 * On the move to cooling: no mail is sent.
 	 *
 	 * @param array $ctx Context of the state change.
 	 */
@@ -61,7 +61,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	}
 
 	/**
-	 * Log the return to calm and send the all-clear alert.
+	 * On the return to calm: send the all-clear alert.
 	 *
 	 * @param array $ctx Context of the state change.
 	 */
@@ -73,7 +73,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	}
 
 	/**
-	 * Log an escalation step. Nothing is enforced at this version.
+	 * An escalation step. Nothing is enforced at this version.
 	 *
 	 * @param int   $rung Number of the escalation step.
 	 * @param array $ctx  Context of the state change.
@@ -83,7 +83,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	}
 
 	/**
-	 * Log a de-escalation step. Nothing is enforced at this version.
+	 * A de-escalation step. Nothing is enforced at this version.
 	 *
 	 * @param array $ctx Context of the state change.
 	 */
@@ -92,7 +92,7 @@ class BotStormRadar_Actions_Log implements BotStormRadar_Actions {
 	}
 
 	/**
-	 * Note a state change for debugging. The GitHub build writes it to the PHP error log when WP_DEBUG is on; the wordpress.org build keeps no such log, and the state change is recorded in the timeline either way.
+	 * Debugging hook for a state change. It does nothing unless the build compiles a debug log into it; the timeline records the change either way.
 	 *
 	 * @param array $ctx Context of the state change.
 	 */

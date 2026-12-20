@@ -10,12 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.8.2] - 2026-12-20
 
 ### Fixed
-- Counters on the database fallback: a minute with more addresses than the fallback can hold (2,000 entries) is no longer misread. Until now every request from an address that did not fit counted as a new single-hit address, which could lift a busy minute into a warning. Such an address is now left uncounted, the totals per minute are always kept, and the minute is marked incomplete on the Radar, in the timeline and in its explanation. While the latest minutes are incomplete, the state card says from which minute the state was last judged. An incomplete minute is left out of the baseline and changes no state, so it sends no alert, and from the moment the fallback is full it bans no address: a page-404 or probe count reached in such a minute does not trip, and its probes are not added to those of the following minutes. Sites with a persistent object cache or APCu are not affected (#153).
+- Counters on the database fallback: a minute with more addresses than the fallback can hold (2,000 entries) is no longer misread. Until now every request from an address that did not fit counted as a new single-hit address, which could lift a busy minute into a warning. Such an address is now left uncounted, the totals per minute are always kept, and the minute is marked incomplete on the Radar, in the timeline and in its explanation. While the latest minutes are incomplete, the state card says from which minute the state was last judged. An incomplete minute is left out of the baseline and changes no state, so it raises no warning or storm alert, and from the moment the fallback is full a page-404 or probe count reached in such a minute bans no address, and its probes are not added to those of the following minutes. Sites with a persistent object cache or APCu are not affected (#153).
 - Usage reports: a storm summary carries the requests of every request class, where it used to keep the 12 busiest of the 17 (#146).
 - GitHub build: only users who can update plugins may clear the updater's release cache (#124, thanks to Alkesh Miyani).
 
 ### Changed
-- The messages of the WP-CLI commands `ingest`, `replay` and `source`, and the sentences that were built from parts, can be translated (#126).
+- The sentences printed by the WP-CLI commands `ingest`, `replay` and `source`, and the sentences that were built from parts, can be translated; state names and status words inside them stay in English (#126).
 - Table names are escaped where a scanner cannot see that they are safe, and the code-level coding standards findings are fixed (#125, #127).
 - Docblocks for classes, methods and properties (#128).
 - Development: `phpcs.xml.dist` with the WordPress standard for PHP 7.4 and WordPress 6.0, and the layout it fixes by itself applied to the code; no change in behavior (#129). The file stays out of the release zips (#148).

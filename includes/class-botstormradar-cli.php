@@ -403,7 +403,8 @@ class BotStormRadar_CLI_Source {
 				'logs'     => implode( ',', $def['logs'] ),
 				'state'    => $storm['state'],
 				'last_run' => $st['last_run'] ? gmdate( 'Y-m-d H:i:s', $st['last_run'] ) . ' UTC' : __( 'never', 'bot-storm-radar' ),
-				'alert_to' => implode( ', ', BotStormRadar_Sources::alert_recipients( $id ) ) . ( '' === (string) ( $def['alert_to'] ?? '' ) ? ' ' . __( '(site default)', 'bot-storm-radar' ) : '' ),
+				/* translators: %s: list of e-mail addresses */
+				'alert_to' => '' === (string) ( $def['alert_to'] ?? '' ) ? sprintf( __( '%s (site default)', 'bot-storm-radar' ), implode( ', ', BotStormRadar_Sources::alert_recipients( $id ) ) ) : implode( ', ', BotStormRadar_Sources::alert_recipients( $id ) ),
 				'alerts'   => BotStormRadar_Sources::alerts_ready( $id ) ? __( 'on', 'bot-storm-radar' ) : __( 'after the first full day', 'bot-storm-radar' ),
 			);
 		}

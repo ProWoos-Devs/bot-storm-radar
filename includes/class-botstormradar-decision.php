@@ -21,7 +21,7 @@ class BotStormRadar_Decision {
 	 *
 	 * @param array|null $pb    exp, gen, reason, t.
 	 * @param string     $ip    IP address.
-	 * @param array      $state Gate state, as the state file holds it.
+	 * @param array      $state The rules and bans the gate decides with.
 	 * @param int        $now   Unix timestamp.
 	 * @return bool
 	 */
@@ -105,7 +105,7 @@ class BotStormRadar_Decision {
 	 * Never refused: private and reserved addresses, the CDN and declared proxy ranges, the allowlist, administrator addresses, verified bots.
 	 *
 	 * @param string $ip    IP address.
-	 * @param array  $state Gate state, as the state file holds it.
+	 * @param array  $state The rules and bans the gate decides with.
 	 * @return bool
 	 */
 	public static function is_protected( $ip, array $state ) {
@@ -126,7 +126,7 @@ class BotStormRadar_Decision {
 	 * Whether an active ban covers the address. Single-address bans are looked up by their binary form (so any spelling of an IPv6 address matches); prefix bans are matched as ranges.
 	 *
 	 * @param string $ip    IP address.
-	 * @param array  $state Gate state, as the state file holds it.
+	 * @param array  $state The rules and bans the gate decides with.
 	 * @param int    $now   Unix timestamp.
 	 * @return bool
 	 */
@@ -151,7 +151,7 @@ class BotStormRadar_Decision {
 	/**
 	 * Lookup index for the bans: single addresses by hex binary => expiry, prefixes as [cidr, expiry].
 	 *
-	 * @param array $state Gate state, as the state file holds it.
+	 * @param array $state The rules and bans the gate decides with.
 	 * @return array {single: array, ranges: array}
 	 */
 	public static function index( array $state ) {

@@ -171,7 +171,7 @@ class Bot_Storm_Radar {
 	}
 
 	/**
-	 * Start the modules that run on every request and, in wp-admin, the admin screens.
+	 * On init: start the admin screens in wp-admin.
 	 */
 	public function init() {
 		// github-build-only:start
@@ -238,7 +238,7 @@ class Bot_Storm_Radar {
 	}
 
 	/**
-	 * Undo what the plugin scheduled on activation: the tick and the daily events (and, in the GitHub build, the early gate).
+	 * Undo what activation set up: the tick and the daily events.
 	 */
 	public function deactivate() {
 		// github-build-only:start

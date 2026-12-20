@@ -59,8 +59,8 @@ require_once BOTSTORMRADAR_PLUGIN_DIR . 'includes/class-bot-storm-radar.php';
  *
  * @return Bot_Storm_Radar
  */
-function botstormradar() {
+function bot_storm_radar() {
 	return Bot_Storm_Radar::get_instance();
 }
 
-botstormradar();
+bot_storm_radar();
