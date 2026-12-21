@@ -61,6 +61,22 @@ class BotStormRadar_Mail_Filter {
 	}
 
 	/**
+	 * The state was reset: a mail still waiting gets its outcome in the
+	 * timeline, then the episode record goes.
+	 */
+	public static function discard() {
+		$s = self::get_state();
+		foreach ( self::LEVELS as $level ) {
+			$l = $s['levels'][ $level ] ?? null;
+			if ( is_array( $l ) && 'pending' === $l['status'] ) {
+				$trial = ! empty( $l['direct'] );
+				self::note( $level, (int) $l['ctx']['minute'], self::level_text( $level, $trial ? 'trial_reset' : 'reset' ), 'calm', $trial );
+			}
+		}
+		delete_option( self::OPTION );
+	}
+
+	/**
 	 * Note the minute the episode began, before any alert of it.
 	 *
 	 * @param int $minute
@@ -127,6 +143,11 @@ class BotStormRadar_Mail_Filter {
 		}
 		if ( $accepted ) {
 			$s['accepted'] = true;
+		}
+		// A level dropped while its emails were switched off is due again at
+		// the next transition once they are back on.
+		if ( 'dropped' === ( $s['levels'][ $level ]['status'] ?? '' ) ) {
+			unset( $s['levels'][ $level ] );
 		}
 		if ( isset( $s['levels'][ $level ] ) ) {
 			// Held while the filter was on, sent now that it is off: settled,
@@ -492,6 +513,10 @@ class BotStormRadar_Mail_Filter {
 				return $storm ? __( 'Mail filter trial: no storm mail, storm emails were switched off.', 'bot-storm-radar' ) : __( 'Mail filter trial: no warning mail, warning emails were switched off.', 'bot-storm-radar' );
 			case 'trial_held_again':
 				return __( 'Mail filter trial: the warning mail is due again, storm emails were switched off.', 'bot-storm-radar' );
+			case 'reset':
+				return $storm ? __( 'Storm mail not sent: the state was reset.', 'bot-storm-radar' ) : __( 'Warning mail not sent: the state was reset.', 'bot-storm-radar' );
+			case 'trial_reset':
+				return $storm ? __( 'Mail filter trial: no storm mail, the state was reset.', 'bot-storm-radar' ) : __( 'Mail filter trial: no warning mail, the state was reset.', 'bot-storm-radar' );
 			case 'switched_off':
 				return $storm ? __( 'Storm mail not sent: storm emails were switched off.', 'bot-storm-radar' ) : __( 'Warning mail not sent: warning emails were switched off.', 'bot-storm-radar' );
 			case 'released_now':
