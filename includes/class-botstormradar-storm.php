@@ -93,7 +93,7 @@ class BotStormRadar_Storm {
 	public static function reset( $source = BotStormRadar_Sources::SITE ) {
 		self::save_state( self::initial_state(), $source );
 		if ( BotStormRadar_Sources::SITE === $source ) {
-			delete_option( BotStormRadar_Mail_Filter::OPTION ); // Its episode ends with the state.
+			BotStormRadar_Mail_Filter::discard(); // Its episode ends with the state.
 		}
 	}
 

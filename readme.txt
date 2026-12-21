@@ -3,7 +3,7 @@ Contributors: rafaelminuesa
 Tags: security, bots, firewall, monitoring, bot protection
 Requires at least: 6.0
 Tested up to: 7.2
-Stable tag: 0.8.2
+Stable tag: 0.9.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -23,7 +23,7 @@ It also protects. It refuses requests for files only scanners ask for before Wor
 * **Swarm metrics every minute.** Single-hit ratio, asset ratio, user-agent evenness, error pressure and endpoint concentration, combined into one storm score and gated by traffic volume.
 * **Learned baseline.** Over the first seven days the plugin learns the site's normal number of distinct addresses per minute and its normal asset ratio, and shows them beside each threshold.
 * **Storm states.** Calm, warning, storm and cooling. Every transition is logged with the numbers that caused it and an explanation in words.
-* **Alerts** by plain-text email on warning, storm and all-clear, and when the counters stay full and the radar cannot judge the traffic.
+* **Alerts** by plain-text email on warning, storm and all-clear, and when the counters stay full and the radar cannot judge the traffic. An optional filter, off by default, keeps warning and storm emails for heavy traffic or performance problems.
 * **Good-bot verification.** DuckDuckBot is verified against its published address list. Googlebot, Bingbot, Applebot and Yandex are verified by reverse DNS plus forward confirmation once you switch on the Search bot check; until then their claims are counted as not checked and never banned. A user agent alone proves nothing.
 * **The real visitor address behind a proxy.** A forwarding header is believed only when the request arrived through Cloudflare, a local proxy or a proxy you declare. A spoofed `X-Forwarded-For` from an ordinary client is ignored.
 * **Radar screen** with the current state, the last 24 hours per minute, top classes, top keys, bot claims and the storm timeline, plus a dashboard widget.
@@ -137,6 +137,10 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 
 == Changelog ==
 
+= 0.9.0 =
+* New optional setting under Alerts, off by default, to limit warning and storm emails to heavy traffic or performance problems. An email then waits until a minute of the episode is still suspicious and shows the error-pressure storm trigger, a 5xx response or 60 distinct addresses, and the all-clear follows only when such an email went out. The timeline shows each held email and what became of it. While the setting is off, emails are unchanged and the timeline shows what the filter would have done. Log sources are not filtered.
+* Stronger safeguards against unintended automatic bans, especially behind shared networks and proxies.
+
 = 0.8.2 =
 * Sites without an object cache or APCu: a minute with more visitors than the database fallback can hold is no longer misread. Requests from addresses that did not fit used to count as new one-request visitors, which could raise a warning on a busy minute. Such a minute is now marked incomplete on the Radar, is left out of the baseline, changes no state and raises no warning or storm alert, and from the moment the fallback is full a count of missing pages or probes reached in that minute bans no address. While the latest minutes are incomplete, the state card says from which minute the state was last judged.
 * When five minutes in a row are incomplete, there is an entry in the timeline and one mail that the radar cannot judge the traffic. At most one such mail an hour, to the same recipients as the storm alerts and only while storm alerts are on. If WP cron runs late and the interruption is over by then, there is only the entry.
@@ -195,6 +199,9 @@ Visitor addresses are kept only as long as the detection needs them: per-minute 
 The full history is in [CHANGELOG.md](https://github.com/ProWoos-Devs/bot-storm-radar/blob/main/CHANGELOG.md).
 
 == Upgrade Notice ==
+
+= 0.9.0 =
+Stronger safeguards against unintended automatic bans, and an optional filter for warning and storm emails.
 
 = 0.8.2 =
 Sites without an object cache or APCu no longer get a false warning from a very busy minute.
