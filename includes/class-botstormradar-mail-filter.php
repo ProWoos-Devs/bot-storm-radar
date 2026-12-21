@@ -319,7 +319,9 @@ class BotStormRadar_Mail_Filter {
 			}
 			$q      = $l['q'];
 			$direct = ! empty( $l['direct'] );
-			if ( $direct && $held_only ) {
+			// At calm only a held storm mail goes out before the all-clear; a
+			// warning (or trial level) is settled by close() as over.
+			if ( $held_only && ( $direct || 'warning' === $level ) ) {
 				continue;
 			}
 			// The owner may have switched this type of alert off since it was held.
@@ -368,7 +370,10 @@ class BotStormRadar_Mail_Filter {
 			if ( $d['accepted'] > 0 ) {
 				$s['levels'][ $level ]['status'] = 'sent';
 				$s['accepted']                   = true;
-				$s['would']                      = true;
+				// The trial counts it only if a minute met the filter.
+				if ( null !== $q ) {
+					$s['would'] = true;
+				}
 				if ( $on ) {
 					/* translators: 1: time of the minute, 2: why that minute qualified, 3: number of recipients that accepted the mail, 4: number that failed */
 					$text = sprintf( self::level_text( $level, 'sent' ), wp_date( 'H:i', $minute * 60 ), $q['why'], $d['accepted'], $d['failed'] );
