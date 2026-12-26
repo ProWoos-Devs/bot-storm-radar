@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Independent ten-minute warning for sustained, distributed traffic on sensitive endpoint classes, with per-class reference rates for the site and log sources. The global minute score, storm thresholds and protection rules are unchanged (#161).
+
 ## [0.9.0] - 2026-12-20
 
 ### Added

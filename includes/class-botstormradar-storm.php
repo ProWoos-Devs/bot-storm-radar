@@ -149,7 +149,7 @@ class BotStormRadar_Storm {
 		$min_ips   = max( 1, (int) ( $opts['min_distinct_ips'] ?? 30 ) );
 		$ips       = (int) ( $row['ips'] ?? 0 );
 
-		$above_warn  = $score >= $warn_t;
+		$above_warn  = $score >= $warn_t || ( ! empty( $opts['endpoint_pressure'] ?? 1 ) && ! empty( $row['endpoint_pressure'] ) );
 		$above_storm = $score >= $storm_t || ( $ep_t > 0 && $ep >= $ep_t && $ips >= $min_ips );
 
 		$state['s_storm'] = $above_storm ? $state['s_storm'] + 1 : 0;

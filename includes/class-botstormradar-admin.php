@@ -108,6 +108,15 @@ class BotStormRadar_Admin {
 		/* translators: %s: learned baseline of distinct addresses per minute, or a dash */
 		self::number_field( 'min_distinct_ips', __( 'Minimum distinct addresses', 'bot-storm-radar' ), 'botstormradar_thresholds', 1, 100000, 1, sprintf( __( 'Below this many distinct addresses in a minute the score is always 0. Also the reference volume until a baseline is learned. Baseline: %s', 'bot-storm-radar' ), self::fmt_or_dash( $b['ips_median'] ?? null, 0 ) ) );
 		self::number_field( 'spike_factor', __( 'Spike factor', 'bot-storm-radar' ), 'botstormradar_thresholds', 1.5, 100, 0.5, __( 'The score reaches full weight when the minute has this many times the baseline addresses.', 'bot-storm-radar' ) );
+		add_settings_field( 'endpoint_pressure', __( 'Sustained endpoint pressure', 'bot-storm-radar' ), function () {
+			printf(
+				'<label><input type="checkbox" name="%1$s[endpoint_pressure]" value="1" %2$s /> %3$s</label><p class="description">%4$s</p>',
+				esc_attr( Bot_Storm_Radar::OPTION_KEY ),
+				checked( 1, (int) BotStormRadar_Helpers::opt( 'endpoint_pressure', 1 ), false ),
+				esc_html__( 'Detect slow distributed requests to sensitive endpoint classes', 'bot-storm-radar' ),
+				esc_html__( 'A separate ten-minute warning signal compares each sensitive request class with its normal rate and requires evidence of many different networks. It does not change the storm score or block requests. Applies to the site and log sources.', 'bot-storm-radar' )
+			);
+		}, self::PAGE, 'botstormradar_thresholds' );
 		self::number_field( 'slow_request_ms', __( 'Slow request (ms)', 'bot-storm-radar' ), 'botstormradar_thresholds', 0, 60000, 100, __( 'PHP requests taking at least this long count toward error pressure. 0 disables. Behind a page cache PHP sees mostly cache misses, so slow requests then measure the cache, not the site; use 0 there.', 'bot-storm-radar' ) );
 		self::number_field( 'error_burst_5xx', __( '5xx burst (log sources)', 'bot-storm-radar' ), 'botstormradar_thresholds', 0, 100000, 1, __( 'A log source minute with at least this many 5xx responses sends one alert per episode, whatever the ratio and the score. The storm state is not changed. 0 disables. Applies to log sources only.', 'bot-storm-radar' ) );
 
@@ -287,7 +296,7 @@ class BotStormRadar_Admin {
 			}
 			$out['email_recipients'] = implode( ', ', $valid );
 		}
-		foreach ( [ 'alert_on_warning', 'alert_on_storm', 'alert_on_calm', 'alert_filter', 'trust_all_forwarding', 'probe_refusal', 'list_updates', 'bot_dns', 'cache_check_daily' ] as $k ) {
+		foreach ( [ 'alert_on_warning', 'alert_on_storm', 'alert_on_calm', 'alert_filter', 'endpoint_pressure', 'trust_all_forwarding', 'probe_refusal', 'list_updates', 'bot_dns', 'cache_check_daily' ] as $k ) {
 			$out[ $k ] = empty( $input[ $k ] ) ? 0 : 1;
 		}
 		// Usage reports: the form sends 'yes' or nothing. An unchecked box
@@ -749,7 +758,7 @@ class BotStormRadar_Admin {
 		$opts     = BotStormRadar_Helpers::get_options();
 		$labels   = self::state_labels();
 		?>
-		<p class="bsr-intro"><?php esc_html_e( 'Bot Storm Radar watches your traffic as a crowd, not one visitor at a time. Every minute it counts the addresses that visited, how many made a single request, how many loaded a stylesheet or a script like a real browser, and how the browser names are spread, and turns that into a storm score from 0 to 100. A quiet site scores 0 and stays calm. Scores never block anyone. What is refused: scanner probes for files such as .env or backups (Settings, Probes), and, once you switch address bans to enforce, single addresses that tripped a ban (Bans tab).', 'bot-storm-radar' ); ?></p>
+		<p class="bsr-intro"><?php esc_html_e( 'Bot Storm Radar watches your traffic as a crowd, not one visitor at a time. Every minute it counts the addresses that visited, how many made a single request, how many loaded a stylesheet or a script like a real browser, and how the browser names are spread, and turns that into a storm score from 0 to 100. A quiet site scores 0. Sustained endpoint pressure can also raise a warning independently of the score. Scores never block anyone. What is refused: scanner probes for files such as .env or backups (Settings, Probes), and, once you switch address bans to enforce, single addresses that tripped a ban (Bans tab).', 'bot-storm-radar' ); ?></p>
 		<div class="bsr-cards">
 			<div class="bsr-card bsr-state bsr-state-<?php echo esc_attr( $state['state'] ); ?>">
 				<div class="bsr-card-label"><?php esc_html_e( 'Current state', 'bot-storm-radar' ); ?></div>
@@ -765,7 +774,10 @@ class BotStormRadar_Admin {
 				<div class="bsr-card-label"><?php esc_html_e( 'Last finished minute', 'bot-storm-radar' ); ?></div>
 				<?php if ( $last ) : ?>
 					<div class="bsr-big"><?php echo esc_html( (string) (int) $last['score'] ); ?> <small><?php esc_html_e( 'score', 'bot-storm-radar' ); ?></small></div>
-					<div class="bsr-card-sub"><?php /* translators: 1: warning threshold, 2: storm threshold */ printf( esc_html__( '0 means nothing looks like a swarm. Warning starts at %1$d, storm at %2$d.', 'bot-storm-radar' ), (int) $opts['warning_threshold'], (int) $opts['storm_threshold'] ); ?></div>
+					<div class="bsr-card-sub"><?php /* translators: 1: warning threshold, 2: storm threshold */ printf( esc_html__( 'Minute-score thresholds: warning %1$d, storm %2$d. Endpoint pressure can also raise a warning.', 'bot-storm-radar' ), (int) $opts['warning_threshold'], (int) $opts['storm_threshold'] ); ?></div>
+					<?php if ( ! empty( $last['endpoint_pressure'] ) ) : ?>
+						<div class="bsr-card-sub bsr-danger"><?php echo esc_html( BotStormRadar_Endpoint_Pressure::explain( $last['endpoint_pressure'] ) ); ?></div>
+					<?php endif; ?>
 					<div class="bsr-card-sub"><?php /* translators: 1: number of requests, 2: number of distinct addresses, 3: number of addresses that made exactly one request */ printf( esc_html__( '%1$d requests from %2$d addresses, %3$d single-hit', 'bot-storm-radar' ), (int) $last['total'], (int) $last['ips'], (int) $last['single'] ); ?></div>
 					<div class="bsr-card-sub"><?php /* translators: 1: asset ratio, 2: number of distinct user agents, 3: number of networks */ printf( esc_html__( 'asset ratio %1$s, %2$d user agents, %3$d networks', 'bot-storm-radar' ), esc_html( null === $last['asset_ratio'] ? '–' : BotStormRadar_Metrics::fmt( $last['asset_ratio'] ) ), (int) $last['uas'], (int) $last['nets'] ); ?></div>
 					<?php if ( (int) ( $last['refused'] ?? 0 ) > 0 ) : ?>

@@ -266,7 +266,7 @@ class BotStormRadar_Log_Source {
 		}
 
 		$finish = function ( $m ) use ( $id, $opts, $baseline, $cursors, &$state, &$sum, $live ) {
-			$row = BotStormRadar_Metrics::compute_minute( $m, $opts, $baseline );
+			$row = BotStormRadar_Metrics::compute_minute( $m, $opts, $baseline, $id );
 			BotStormRadar_Storage::add_minute( $row, $id );
 			foreach ( BotStormRadar_Storm::step( $row, $opts, $id ) as $t ) {
 				$sum['transitions'][] = array(

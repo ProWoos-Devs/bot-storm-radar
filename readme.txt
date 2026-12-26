@@ -21,6 +21,7 @@ It also protects. It refuses requests for files only scanners ask for before Wor
 **The radar**
 
 * **Swarm metrics every minute.** Single-hit ratio, asset ratio, user-agent evenness, error pressure and endpoint concentration, combined into one storm score and gated by traffic volume.
+* **Sustained endpoint pressure.** A separate ten-minute warning for unusually persistent distributed traffic to a single sensitive request class, even when the minute score is low. It compares with that class's normal rate and requires evidence of different networks from a bounded hashed sketch (no raw address or network is saved in this sketch). Verified search bots do not supply that evidence. It does not change the storm score or ban anyone. Enabled by default; switch it off under Storm thresholds. Works for the site and log sources; incomplete or missing minutes cannot trigger it.
 * **Learned baseline.** Over the first seven days the plugin learns the site's normal number of distinct addresses per minute and its normal asset ratio, and shows them beside each threshold.
 * **Storm states.** Calm, warning, storm and cooling. Every transition is logged with the numbers that caused it and an explanation in words.
 * **Alerts** by plain-text email on warning, storm and all-clear, and when the counters stay full and the radar cannot judge the traffic. An optional filter, off by default, keeps warning and storm emails for heavy traffic or performance problems.

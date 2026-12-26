@@ -410,7 +410,7 @@ class BotStormRadar_Mail_Filter {
 		$min_ips = max( 1, (int) ( $opts['min_distinct_ips'] ?? 30 ) );
 
 		$pressure = $ep_t > 0 && $ep >= $ep_t && $ips >= $min_ips;
-		if ( $score < $warn_t && $score < $storm_t && ! $pressure ) {
+		if ( $score < $warn_t && $score < $storm_t && ! $pressure && ( empty( $opts['endpoint_pressure'] ?? 1 ) || empty( $row['endpoint_pressure'] ) ) ) {
 			return '';
 		}
 		$why = array();
