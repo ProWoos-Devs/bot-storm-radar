@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Independent ten-minute warning for sustained, distributed traffic on sensitive endpoint classes, with per-class reference rates for the site and log sources. The global minute score, storm thresholds and protection rules are unchanged (#161).
+- Sustained endpoint pressure, off by default: an independent ten-minute warning for slow traffic from many networks to one sensitive request class, measured against that class's own normal rate, for the site and log sources. It changes neither the minute score nor the bans, and cannot start or prolong a storm (#161).
+- `wp bot-storm-radar replay --clean-logs=<files>` takes the normal rate of each class from logs without an incident and tries the new warning on past logs (#161).
 
 ## [0.9.0] - 2026-12-20
 

@@ -55,10 +55,10 @@ class BotStormRadar_Metrics {
 	public static function compute_minute( $minute, $opts = null, $baseline = null, $source = BotStormRadar_Sources::SITE ) {
 		$opts     = null === $opts ? BotStormRadar_Helpers::get_options() : $opts;
 		$baseline = null === $baseline ? BotStormRadar_Baseline::effective( $source ) : $baseline;
-		$minute = (int) $minute;
-		$p      = 'm:' . $minute . ':';
-		$base   = array( 'total', 'ips', 'multi', 'nets', 'uas', 'sessions', 'html_ips', 'beacon_ips', 'err5', 'slow', 'refused', 'gate_probe', 'gate_ban' );
-		$keys   = array();
+		$minute   = (int) $minute;
+		$p        = 'm:' . $minute . ':';
+		$base     = array( 'total', 'ips', 'multi', 'nets', 'uas', 'sessions', 'html_ips', 'beacon_ips', 'err5', 'slow', 'refused', 'gate_probe', 'gate_ban' );
+		$keys     = array();
 		foreach ( $base as $k ) {
 			$keys[] = $p . $k;
 		}
@@ -151,9 +151,9 @@ class BotStormRadar_Metrics {
 		}
 
 		$row = self::score( $row, $opts, $baseline );
-		if ( ! empty( $opts['endpoint_pressure'] ?? 1 ) && empty( $row['incomplete'] ) ) {
+		if ( BotStormRadar_Endpoint_Pressure::enabled( $opts ) && empty( $row['incomplete'] ) ) {
 			$row['endpoint_slots'] = BotStormRadar_Endpoint_Pressure::snapshot( $p, $row['classes'] );
-			$signal = BotStormRadar_Endpoint_Pressure::evaluate( $row, $baseline, $source );
+			$signal                = BotStormRadar_Endpoint_Pressure::evaluate( $row, $baseline, $source );
 			if ( null !== $signal ) {
 				$row['endpoint_pressure'] = $signal;
 			}
@@ -229,7 +229,7 @@ class BotStormRadar_Metrics {
 	 * Plain-words explanation of a row, naming the signals in descending
 	 * order of contribution.
 	 *
-	 * @param array $row
+	 * @param array      $row
 	 * @param array|null $baseline
 	 * @return string
 	 */

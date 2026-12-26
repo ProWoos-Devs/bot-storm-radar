@@ -3,8 +3,9 @@
  * A separate warning signal for sustained distributed traffic to a sensitive
  * request class. A small network sketch per class and minute lets us join
  * finished minutes without retaining a list of visitor addresses or summing
- * the same network over and over. Collisions only undercount networks.
- * Nothing here changes the minute score, bans addresses or starts a storm.
+ * the same network over and over. Off by default (setting endpoint_pressure).
+ * Nothing here changes the minute score, bans addresses, starts a storm or
+ * keeps one going.
  *
  * @package Bot_Storm_Radar
  */
@@ -16,12 +17,32 @@ if ( ! defined( 'ABSPATH' ) ) {
 class BotStormRadar_Endpoint_Pressure {
 
 	const WINDOW             = 10;
-	const REFERENCE_MINUTES  = 60;
-	const SLOTS              = 64;
+	const SLOTS              = 256;
+	const SATURATED          = 243; // 95% of the slots.
 	const MIN_NETWORKS       = 12;
 	const MIN_ACTIVE_MINUTES = 8;
 	const MIN_NETWORK_SHARE  = 0.5;
 	const SPIKE_FACTOR       = 3;
+
+	/**
+	 * @var bool|null Set while a replay runs, whatever the setting says.
+	 */
+	private static $forced = null;
+
+	/**
+	 * @param bool|null $on Null gives the decision back to the setting.
+	 */
+	public static function force( $on ) {
+		self::$forced = null === $on ? null : (bool) $on;
+	}
+
+	/**
+	 * @param array $opts Plugin options.
+	 * @return bool
+	 */
+	public static function enabled( array $opts ) {
+		return null === self::$forced ? ! empty( $opts['endpoint_pressure'] ) : self::$forced;
+	}
 
 	/**
 	 * One additional counter for a sensitive request, keyed by a bounded
@@ -71,7 +92,7 @@ class BotStormRadar_Endpoint_Pressure {
 		return $out;
 	}
 
-	/** @return int Conservative lower bound, not an estimate of all networks. */
+	/** @return int Used slots: never more than the networks that were seen. */
 	private static function count_bits( $bits ) {
 		$count = 0;
 		for ( $i = 0; $i < strlen( $bits ); ++$i ) {
@@ -99,37 +120,20 @@ class BotStormRadar_Endpoint_Pressure {
 	}
 
 	/**
-	 * Read the previous finished rows of this source only. Before a daily
-	 * endpoint baseline exists, compare with a separate preceding hour of
-	 * complete data (also makes an offline log replay self-contained).
-	 * Historical rows from earlier plugin versions can be reference counts,
-	 * but cannot supply the network evidence in the current window.
+	 * Read the previous finished rows of this source only. The class
+	 * reference comes from the source's daily baseline, or for a replay from
+	 * separate clean logs. Without one there is no signal: a reference taken
+	 * from the minutes just before the window would absorb a lasting incident
+	 * and call it normal.
 	 */
 	public static function evaluate( array $row, array $baseline, $source ) {
-		$minute = (int) $row['m'];
-		$ref    = $baseline['endpoint_p90'] ?? array();
-		$past   = BotStormRadar_Storage::minutes_last( self::WINDOW - 1, $minute - 1, $source );
-		$past[ $minute ] = $row;
-		if ( count( $past ) !== self::WINDOW ) {
+		$ref = $baseline['endpoint_p90'] ?? array();
+		if ( empty( $ref ) || ! is_array( $ref ) ) {
 			return null;
 		}
-		foreach ( $past as $previous ) {
-			if ( ! isset( $previous['endpoint_slots'] ) || ! empty( $previous['incomplete'] ) ) {
-				return null;
-			}
-		}
-		if ( empty( $ref ) ) {
-			$history = BotStormRadar_Storage::minutes_last( self::REFERENCE_MINUTES, $minute - self::WINDOW, $source );
-			if ( count( $history ) !== self::REFERENCE_MINUTES ) {
-				return null;
-			}
-			foreach ( $history as $previous ) {
-				if ( ! empty( $previous['incomplete'] ) ) {
-					return null;
-				}
-			}
-			$ref = self::reference( $history );
-		}
+		$minute          = (int) $row['m'];
+		$past            = BotStormRadar_Storage::minutes_last( self::WINDOW - 1, $minute - 1, $source );
+		$past[ $minute ] = $row;
 		return self::signal( $past, $minute, $ref );
 	}
 
@@ -138,8 +142,10 @@ class BotStormRadar_Endpoint_Pressure {
 	 * unusually high request count for the same class, activity throughout
 	 * the window, and many different networks relative to requests. The
 	 * latter rejects a few clients repeatedly calling the same endpoint.
-	 * A busy class with a saturated sketch is intentionally not inferred
-	 * to be distributed by this slow-traffic rule.
+	 *
+	 * Once the joined sketch of the window is nearly full it can no longer
+	 * tell how many networks there were, only that there were many. The share
+	 * is then taken minute by minute, where the sketches are far emptier.
 	 */
 	public static function signal( array $rows, $minute, array $reference ) {
 		for ( $m = $minute - self::WINDOW + 1; $m <= $minute; ++$m ) {
@@ -152,35 +158,68 @@ class BotStormRadar_Endpoint_Pressure {
 			if ( ! isset( $reference[ $class ] ) ) {
 				continue;
 			}
-			$requests = 0;
-			$active   = 0;
-			$bits     = str_repeat( "\0", intdiv( self::SLOTS, 8 ) );
+			$requests   = 0;
+			$active     = 0;
+			$per_minute = 0.0;
+			$bits       = str_repeat( "\0", intdiv( self::SLOTS, 8 ) );
 			for ( $m = $minute - self::WINDOW + 1; $m <= $minute; ++$m ) {
 				$requests += (int) ( $rows[ $m ]['classes'][ $class ] ?? 0 );
 				$hex       = $rows[ $m ]['endpoint_slots'][ $class ] ?? '';
 				if ( is_string( $hex ) && strlen( $hex ) === intdiv( self::SLOTS, 4 ) && 1 === preg_match( '/^[0-9a-f]+$/D', $hex ) ) {
-					$slot_bits = hex2bin( $hex );
-					$bits      = $bits | $slot_bits;
-					$active   += self::count_bits( $slot_bits ) > 0 ? 1 : 0;
+					$slot_bits   = hex2bin( $hex );
+					$used        = self::count_bits( $slot_bits );
+					$bits        = $bits | $slot_bits;
+					$active     += $used > 0 ? 1 : 0;
+					$per_minute += self::estimate( $used );
 				}
 			}
-			$networks = self::count_bits( $bits );
-			$normal   = max( 0.0, (float) $reference[ $class ] );
-			if ( $active < self::MIN_ACTIVE_MINUTES || $networks < self::MIN_NETWORKS || $requests < $networks || $networks / $requests < self::MIN_NETWORK_SHARE || $requests <= self::SPIKE_FACTOR * self::WINDOW * $normal ) {
+			$used      = self::count_bits( $bits );
+			$saturated = $used >= self::SATURATED;
+			$networks  = self::estimate( $used );
+			$normal    = max( 0.0, (float) $reference[ $class ] );
+			// The used slots are a hard lower bound, whatever the estimate says.
+			if ( $active < self::MIN_ACTIVE_MINUTES || $used < self::MIN_NETWORKS || $requests < $used || $requests <= self::SPIKE_FACTOR * self::WINDOW * $normal ) {
 				continue;
 			}
+			if ( ( $saturated ? $per_minute : $networks ) / $requests < self::MIN_NETWORK_SHARE ) {
+				continue;
+			}
+			$networks = (int) min( $requests, round( $networks ) );
 			if ( null === $best || $networks > $best['networks'] ) {
-				$best = array( 'class' => $class, 'requests' => $requests, 'networks' => $networks, 'active_minutes' => $active, 'reference' => $normal );
+				$best = array(
+					'class'          => $class,
+					'requests'       => $requests,
+					'networks'       => $networks,
+					'saturated'      => $saturated ? 1 : 0,
+					'active_minutes' => $active,
+					'reference'      => $normal,
+				);
 			}
 		}
 		return $best;
 	}
 
+	/**
+	 * Networks behind a number of used slots, corrected for the ones that
+	 * share a slot (linear counting). Held at the SATURATED figure, above
+	 * which the correction is mostly noise.
+	 *
+	 * @param int $used
+	 * @return float
+	 */
+	private static function estimate( $used ) {
+		return -self::SLOTS * log( 1 - min( $used, self::SATURATED ) / self::SLOTS );
+	}
+
 	/** @return string Plain words for the Radar, timeline and emails. */
 	public static function explain( array $signal ) {
+		$text = empty( $signal['saturated'] )
+			/* translators: 1: request class, 2: requests, 3: estimated number of distinct networks, 4: window in minutes, 5: reference requests per minute */
+			? __( 'Sustained endpoint pressure on %1$s: %2$d requests from about %3$d different networks over %4$d minutes (normal upper rate: %5$s requests per minute). This is a separate warning signal, not a change to the storm score.', 'bot-storm-radar' )
+			/* translators: 1: request class, 2: requests, 3: estimated number of distinct networks, the most the estimate can show, 4: window in minutes, 5: reference requests per minute */
+			: __( 'Sustained endpoint pressure on %1$s: %2$d requests from about %3$d or more different networks over %4$d minutes (normal upper rate: %5$s requests per minute). This is a separate warning signal, not a change to the storm score.', 'bot-storm-radar' );
 		return sprintf(
-			/* translators: 1: request class, 2: requests, 3: lower bound of distinct networks, 4: window in minutes, 5: reference requests per minute */
-			__( 'Sustained endpoint pressure on %1$s: %2$d requests from at least %3$d different networks over %4$d minutes (normal upper rate: %5$s requests per minute). This is a separate warning signal, not a change to the storm score.', 'bot-storm-radar' ),
+			$text,
 			(string) $signal['class'],
 			(int) $signal['requests'],
 			(int) $signal['networks'],

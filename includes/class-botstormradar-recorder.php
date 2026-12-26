@@ -289,7 +289,7 @@ class BotStormRadar_Recorder {
 			$verdict = BotStormRadar_Good_Bots::verdict( $ip, $bot );
 			BotStormRadar_Counters::incr( $m . 'bot:' . $bot . ':' . $verdict );
 		}
-		if ( 'verified' !== $verdict && BotStormRadar_Helpers::opt( 'endpoint_pressure', 1 ) ) {
+		if ( 'verified' !== $verdict && BotStormRadar_Endpoint_Pressure::enabled( BotStormRadar_Helpers::get_options() ) ) {
 			BotStormRadar_Endpoint_Pressure::record( $m, $class, $net );
 		}
 	}

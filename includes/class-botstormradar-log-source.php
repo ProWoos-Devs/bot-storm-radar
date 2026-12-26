@@ -189,7 +189,9 @@ class BotStormRadar_Log_Source {
 	 * @param string     $id       Scratch source id.
 	 * @param string     $profile
 	 * @param array      $files    Read in parallel, merged by minute.
-	 * @param array|null $baseline Baseline to score against (ips_median ...).
+	 * @param array|null $baseline Baseline to score against (ips_median ..., and
+	 *                             endpoint_p90 from clean_reference(), which switches
+	 *                             the endpoint signal on for this replay).
 	 * @return array Summary with every minute row's score.
 	 */
 	public static function replay( $id, $profile, array $files, $baseline = null ) {
@@ -218,13 +220,18 @@ class BotStormRadar_Log_Source {
 		foreach ( $files as $f ) {
 			$cursors[ $f ] = new BotStormRadar_Log_Cursor( $f, array(), true );
 		}
+		BotStormRadar_Endpoint_Pressure::force( ! empty( $baseline['endpoint_p90'] ) );
 		self::begin_memory( $id, false );
-		$state   = array(
+		$state = array(
 			'last_minute' => 0,
 			'files'       => array(),
 		);
-		$summary = self::process( $id, $profile, $cursors, null, PHP_INT_MAX, $state, false );
-		self::end_memory( $id, false );
+		try {
+			$summary = self::process( $id, $profile, $cursors, null, PHP_INT_MAX, $state, false );
+		} finally {
+			self::end_memory( $id, false );
+			BotStormRadar_Endpoint_Pressure::force( null );
+		}
 		foreach ( $cursors as $c ) {
 			$c->close();
 		}
@@ -232,17 +239,62 @@ class BotStormRadar_Log_Source {
 	}
 
 	/**
+	 * The normal rate per sensitive class, from logs known to hold no
+	 * incident: the 90th percentile of each UTC day, then the median of the
+	 * days, as the live baseline does. A replay compares against this fixed
+	 * figure, so the incident in the replayed logs cannot become its own
+	 * normal. Days with under an hour of log are left out.
+	 *
+	 * @param string $profile
+	 * @param array  $files   Plain or .gz.
+	 * @return array Rate per class; empty when no day holds an hour.
+	 */
+	public static function clean_reference( $profile, array $files ) {
+		$days = array();
+		foreach ( $files as $f ) {
+			$c = new BotStormRadar_Log_Cursor( $f, array(), true );
+			$c->next();
+			while ( null !== $c->head ) {
+				$m   = (int) $c->head['minute'];
+				$day = intdiv( $m, 1440 );
+				if ( ! isset( $days[ $day ][ $m ] ) ) {
+					$days[ $day ][ $m ] = array();
+				}
+				if ( ! in_array( (int) $c->head['status'], self::REFUSED_STATUSES, true ) ) {
+					$class                        = BotStormRadar_Log_Line::classify( $c->head, $profile );
+					$days[ $day ][ $m ][ $class ] = ( $days[ $day ][ $m ][ $class ] ?? 0 ) + 1;
+				}
+				$c->next();
+			}
+			$c->close();
+		}
+		$daily = array();
+		foreach ( $days as $minutes ) {
+			// Minutes without a line, between the first and the last of the day, had no requests.
+			$rows = array();
+			$last = max( array_keys( $minutes ) );
+			for ( $m = min( array_keys( $minutes ) ); $m <= $last; ++$m ) {
+				$rows[] = array( 'classes' => $minutes[ $m ] ?? array() );
+			}
+			if ( count( $rows ) >= 60 ) {
+				$daily[] = array( 'endpoint_p90' => BotStormRadar_Endpoint_Pressure::reference( $rows ) );
+			}
+		}
+		return BotStormRadar_Baseline::summarize_endpoints( $daily );
+	}
+
+	/**
 	 * The merge loop: take the earliest head line across the files, feed it
 	 * to its minute, finish each minute when a later line shows up, commit
 	 * positions at every finished minute.
 	 *
-	 * @param string     $id
-	 * @param string     $profile
-	 * @param array      $cursors  path => BotStormRadar_Log_Cursor
-	 * @param int|null   $bucket   First minute to fill (null: the first line's).
-	 * @param int        $current  Lines at or after this minute are left unread.
-	 * @param array      $state    Source state (files, last_minute), updated.
-	 * @param bool       $live     Commit the state after every minute and stop at the byte budget.
+	 * @param string   $id
+	 * @param string   $profile
+	 * @param array    $cursors  path => BotStormRadar_Log_Cursor
+	 * @param int|null $bucket   First minute to fill (null: the first line's).
+	 * @param int      $current  Lines at or after this minute are left unread.
+	 * @param array    $state    Source state (files, last_minute), updated.
+	 * @param bool     $live     Commit the state after every minute and stop at the byte budget.
 	 * @return array
 	 */
 	private static function process( $id, $profile, array $cursors, $bucket, $current, array $state, $live ) {

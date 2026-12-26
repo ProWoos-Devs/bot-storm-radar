@@ -167,7 +167,7 @@ class BotStormRadar_Baseline {
 	}
 
 	/** @return array Median of daily upper rates for each sensitive class. */
-	private static function summarize_endpoints( array $days ) {
+	public static function summarize_endpoints( array $days ) {
 		$out = array();
 		foreach ( BotStormRadar_Metrics::SENSITIVE_CLASSES as $class ) {
 			$values = array();

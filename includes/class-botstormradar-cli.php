@@ -129,6 +129,12 @@ class BotStormRadar_CLI {
 	 * : Median distinct addresses per minute to score against. Without it the
 	 * score falls back to the minimum-addresses setting, as on a fresh install.
 	 *
+	 * [--clean-logs=<files>]
+	 * : Comma-separated logs of the same site from a time without an incident.
+	 * They give the normal rate of each sensitive request class, and switch the
+	 * sustained endpoint pressure warning on for this replay. Without them the
+	 * replay leaves that signal out. The replayed files cannot be used here.
+	 *
 	 * [--top=<n>]
 	 * : How many of the highest-scoring minutes to list.
 	 * ---
@@ -158,9 +164,37 @@ class BotStormRadar_CLI {
 			WP_CLI::error( __( 'Give --profile=mediawiki|wordpress, or --gate.', 'bot-storm-radar' ) );
 		}
 		$baseline = isset( $assoc['baseline-ips'] ) ? array( 'ips_median' => (float) $assoc['baseline-ips'] ) : null;
-		$t0       = microtime( true );
-		$sum      = BotStormRadar_Log_Source::replay( BotStormRadar_Sources::REPLAY, $assoc['profile'], $args, $baseline );
-		$ms       = (int) round( ( microtime( true ) - $t0 ) * 1000 );
+		if ( isset( $assoc['clean-logs'] ) ) {
+			$clean = array_filter( array_map( 'trim', explode( ',', (string) $assoc['clean-logs'] ) ), 'strlen' );
+			$used  = array_map( 'realpath', $args );
+			foreach ( $clean as $f ) {
+				if ( ! is_readable( $f ) ) {
+					/* translators: %s: file path */
+					WP_CLI::error( sprintf( __( 'Cannot read %s.', 'bot-storm-radar' ), $f ) );
+				}
+				if ( in_array( realpath( $f ), $used, true ) ) {
+					/* translators: %s: file path */
+					WP_CLI::error( sprintf( __( '%s is also being replayed. Give clean logs from another time.', 'bot-storm-radar' ), $f ) );
+				}
+			}
+			$reference = BotStormRadar_Log_Source::clean_reference( $assoc['profile'], $clean );
+			if ( empty( $reference ) ) {
+				WP_CLI::error( __( 'The clean logs hold no day with at least an hour of traffic.', 'bot-storm-radar' ) );
+			}
+			$baseline                 = (array) $baseline;
+			$baseline['endpoint_p90'] = $reference;
+			if ( empty( $assoc['csv'] ) ) {
+				$shown = array();
+				foreach ( $reference as $class => $rate ) {
+					$shown[] = $class . ' ' . BotStormRadar_Metrics::fmt( $rate, 1 );
+				}
+				/* translators: %s: list of request classes with their rate */
+				WP_CLI::log( sprintf( __( 'Normal upper rate per minute from the clean logs: %s.', 'bot-storm-radar' ), implode( ', ', $shown ) ) );
+			}
+		}
+		$t0  = microtime( true );
+		$sum = BotStormRadar_Log_Source::replay( BotStormRadar_Sources::REPLAY, $assoc['profile'], $args, $baseline );
+		$ms  = (int) round( ( microtime( true ) - $t0 ) * 1000 );
 
 		if ( ! empty( $assoc['csv'] ) ) {
 			// Machine-readable header, deliberately not translated.

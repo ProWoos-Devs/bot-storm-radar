@@ -11,6 +11,8 @@
  *    and three slow requests in a quiet minute are not a storm.
  *  - warning to calm: score below the warning threshold for
  *    `warning_clear_minutes`.
+ *  - sustained endpoint pressure (#161, off by default) counts as a minute at
+ *    the warning threshold in calm and warning. Storm and cooling ignore it.
  *  - storm to cooling: score below the warning threshold, and error pressure
  *    not holding the minute above storm, for `storm_hold_minutes`.
  *  - cooling to calm: another `cooling_hold_minutes` without a re-trigger;
@@ -149,8 +151,15 @@ class BotStormRadar_Storm {
 		$min_ips   = max( 1, (int) ( $opts['min_distinct_ips'] ?? 30 ) );
 		$ips       = (int) ( $row['ips'] ?? 0 );
 
-		$above_warn  = $score >= $warn_t || ( ! empty( $opts['endpoint_pressure'] ?? 1 ) && ! empty( $row['endpoint_pressure'] ) );
+		$above_warn  = $score >= $warn_t;
 		$above_storm = $score >= $storm_t || ( $ep_t > 0 && $ep >= $ep_t && $ips >= $min_ips );
+
+		// Endpoint pressure (#161) can raise a warning and keep it, nothing more:
+		// in storm and cooling it is ignored, or slow traffic at score 0 would
+		// hold a finished storm open.
+		if ( in_array( $state['state'], array( 'calm', 'warning' ), true ) && ! empty( $row['endpoint_pressure'] ) && BotStormRadar_Endpoint_Pressure::enabled( $opts ) ) {
+			$above_warn = true;
+		}
 
 		$state['s_storm'] = $above_storm ? $state['s_storm'] + 1 : 0;
 		$state['s_warn']  = $above_warn ? $state['s_warn'] + 1 : 0;

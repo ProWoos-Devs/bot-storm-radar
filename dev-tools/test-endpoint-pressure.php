@@ -50,6 +50,26 @@ function distributed_events( $index, $class = 'login' ) {
 	return $events;
 }
 
+/** Requests from networks never seen before in this run. */
+function fresh_events( $count, $class = 'login' ) {
+	static $n = 0;
+	$events = array();
+	for ( $j = 0; $j < $count; ++$j ) {
+		++$n;
+		$events[] = array( 'class' => $class, 'ip' => ( 11 + intdiv( $n, 65536 ) ) . '.' . ( intdiv( $n, 256 ) % 256 ) . '.' . ( $n % 256 ) . '.9' );
+	}
+	return $events;
+}
+
+/** Ten minutes of $make( minute index ); returns the last row. */
+function window( $source, $start, $rate, $opts, callable $make ) {
+	BotStormRadar_Storage::clear( $source );
+	for ( $i = 0; $i < 10; ++$i ) {
+		$row = minute_row( $start + $i, $source, $make( $i ), $opts, array( 'ips_median' => 100, 'endpoint_p90' => array( 'login' => (float) $rate ) ) );
+	}
+	return $row;
+}
+
 function log_line( $minute, $ip, $path, $status = 200 ) {
 	return sprintf( "%s - - [%s] \"GET %s HTTP/1.1\" %d 10 \"-\" \"Regression client\"\n", $ip, gmdate( 'd/M/Y:H:i:s +0000', $minute * 60 ), $path, $status );
 }
@@ -71,6 +91,7 @@ BotStormRadar_Helpers::flush_options();
 add_filter( 'pre_wp_mail', '__return_true' );
 
 try {
+	expect( 0 === Bot_Storm_Radar::get_default_options()['endpoint_pressure'], 'the signal is off by default' );
 	$rows = array();
 	for ( $i = 0; $i < 10; ++$i ) {
 		$m = $start + $i;
@@ -83,8 +104,8 @@ try {
 	$last = $rows[ $m ];
 	expect( 'login' === ( $last['endpoint_pressure']['class'] ?? '' ), 'native recorder identifies the sustained login class' );
 	expect( 30 === $last['endpoint_pressure']['requests'], 'request total covers exactly ten minutes' );
-	expect( $last['endpoint_pressure']['networks'] >= 12 && $last['endpoint_pressure']['networks'] <= 30, 'network evidence is a conservative lower bound' );
-	expect( 16 === strlen( $last['endpoint_slots']['login'] ), 'stored sketch is only a fixed-size bitmap' );
+	expect( $last['endpoint_pressure']['networks'] >= 12 && $last['endpoint_pressure']['networks'] <= 30, 'network estimate stays within the requests seen' );
+	expect( 64 === strlen( $last['endpoint_slots']['login'] ), 'stored sketch is only a fixed-size bitmap' );
 	$transitions = BotStormRadar_Storm::step( $last, $opts, $source );
 	expect( 'warning' === BotStormRadar_Storm::get_state( $source )['state'], 'independent signal enters warning at score zero' );
 	expect( count( $transitions ) === 1 && 'warning' === $transitions[0]['to'], 'endpoint pressure alone cannot enter storm' );
@@ -180,33 +201,145 @@ try {
 	BotStormRadar_Counters::force( null );
 	delete_transient( $transient_name );
 
-	// Actual combined-log replay, no daily class baseline yet: the preceding
-	// hour supplies a reference. Source and paths are independent of site rows.
-	foreach ( array( 'wordpress' => array( '/wp-login.php', 'login' ), 'mediawiki' => array( '/api.php?action=query', 'rest' ) ) as $profile => $target ) {
-		$path = tempnam( sys_get_temp_dir(), 'bsr-endpoint-' );
+	// Slow to moderate swarms, every request from another network, against a
+	// quiet class and against busy ones with their usual traffic underneath.
+	foreach ( array( 10, 15, 20, 25, 30 ) as $rate ) {
+		$row = window( $other, $start, 0, $opts, function () use ( $rate ) {
+			return fresh_events( $rate );
+		} );
+		$sig = $row['endpoint_pressure'] ?? array();
+		expect( 'login' === ( $sig['class'] ?? '' ) && 0 === $row['score'], "quiet class: $rate requests a minute warn at score zero" );
+		expect( $sig['networks'] >= 8 * $rate && $sig['networks'] <= 10 * $rate, "quiet class: network estimate at $rate a minute is within a fifth of the truth" );
+		$row = window( $other, $start, 5, $opts, function () use ( $rate ) {
+			return array_merge( fresh_events( 5 ), fresh_events( $rate ) );
+		} );
+		expect( ( 5 + $rate > 15 ) === ! empty( $row['endpoint_pressure'] ), "busy class (normal 5): $rate extra a minute " . ( 5 + $rate > 15 ? 'warn' : 'stay within three times normal' ) );
+		$row = window( $other, $start, 20, $opts, function () use ( $rate ) {
+			return array_merge( fresh_events( 20 ), fresh_events( $rate ) );
+		} );
+		expect( empty( $row['endpoint_pressure'] ), "very busy class (normal 20): $rate extra a minute stay within three times normal" );
+	}
+
+	// A full sketch must not blind the signal, nor make it trigger-happy.
+	$row = window( $other, $start, 20, $opts, function () {
+		return fresh_events( 120 );
+	} );
+	expect( 1 === ( $row['endpoint_pressure']['saturated'] ?? 0 ), 'saturated window: a distributed surge still warns' );
+	expect( false !== strpos( BotStormRadar_Endpoint_Pressure::explain( $row['endpoint_pressure'] ), 'or more' ), 'saturated window: the text says the figure is a floor' );
+	$hammer = function ( $networks ) {
+		return function () use ( $networks ) {
+			$events = fresh_events( $networks );
+			for ( $j = 0; $j < 400; ++$j ) {
+				$events[] = array( 'class' => 'login', 'ip' => '10.1.1.' . ( $j % 5 + 1 ) );
+			}
+			return $events;
+		};
+	};
+	$row = window( $other, $start, 20, $opts, $hammer( 120 ) );
+	expect( empty( $row['endpoint_pressure'] ), 'saturated window: a few clients hammering among many visitors do not warn' );
+	$row = window( $other, $start, 0, $opts, $hammer( 2 ) );
+	expect( empty( $row['endpoint_pressure'] ), 'a few clients hammering a quiet class do not warn' );
+	$polling = array();
+	for ( $j = 0; $j < 20; ++$j ) {
+		$polling[] = array( 'class' => 'login', 'ip' => '10.2.' . $j . '.1' );
+	}
+	$row = window( $other, $start, 0, $opts, function () use ( $polling ) {
+		return $polling;
+	} );
+	expect( empty( $row['endpoint_pressure'] ), 'the same clients polling every minute do not warn' );
+
+	// Without a daily reference there is nothing to compare with.
+	for ( $i = 0; $i < 70; ++$i ) {
+		$row = minute_row( $start + $i, $replay, $i < 60 ? array() : fresh_events( 3 ), $opts, array( 'ips_median' => 100 ) );
+	}
+	expect( empty( $row['endpoint_pressure'] ), 'no signal before the class has a daily reference' );
+
+	// A finished storm ends on time while endpoint pressure goes on.
+	BotStormRadar_Log_Source::purge( $other );
+	$pressure = array( 'ips' => 3, 'total' => 3, 'score' => 0, 'endpoint_pressure' => $last['endpoint_pressure'] );
+	BotStormRadar_Storm::step( array( 'm' => $start, 'ips' => 200, 'total' => 200, 'score' => 90 ), $opts, $other );
+	$path = array( BotStormRadar_Storm::get_state( $other )['state'] );
+	for ( $i = 1; $i <= 60; ++$i ) {
+		foreach ( BotStormRadar_Storm::step( array( 'm' => $start + $i ) + $pressure, $opts, $other ) as $t ) {
+			$path[] = $t['to'] . '@' . $i;
+		}
+	}
+	expect( array( 'storm', 'cooling@15', 'calm@30', 'warning@31' ) === $path, 'endpoint pressure prolongs neither storm nor cooling, then warns once' );
+
+	// Nor does it release a held storm mail; a held warning mail it may.
+	$filter                 = $opts;
+	$filter['alert_filter'] = 1;
+	update_option( Bot_Storm_Radar::OPTION_KEY, $filter );
+	BotStormRadar_Helpers::flush_options();
+	$site_state = BotStormRadar_Storm::get_state();
+	foreach ( array( 'storm' => false, 'warning' => true ) as $level => $may ) {
+		BotStormRadar_Storm::reset();
+		BotStormRadar_Storm::save_state( array( 'state' => $level ) + BotStormRadar_Storm::initial_state() );
+		BotStormRadar_Mail_Filter::begin( $start );
+		BotStormRadar_Mail_Filter::hold( $level, array( 'source' => 'site', 'from' => 'calm', 'to' => $level, 'at' => time(), 'minute' => $start, 'score' => 45, 'explanation' => '', 'metrics' => array( 'm' => $start, 'score' => 45 ) ) );
+		BotStormRadar_Mail_Filter::observe( array( 'm' => $start + 1, 'err5' => 1 ) + $pressure, $filter );
+		$held = BotStormRadar_Mail_Filter::get_state()['levels'][ $level ];
+		expect( 'pending' === $held['status'] && $may === ( null !== $held['q'] ), "endpoint pressure with a 5xx " . ( $may ? 'releases' : 'does not release' ) . " a held $level mail" );
+	}
+	BotStormRadar_Storm::reset();
+	BotStormRadar_Storm::save_state( $site_state );
+
+	// Combined-log replay, with the setting off: the reference comes from a
+	// separate clean log, and a two-hour incident never becomes normal.
+	update_option( Bot_Storm_Radar::OPTION_KEY, $disabled );
+	BotStormRadar_Helpers::flush_options();
+	$old = ( intdiv( time(), 86400 ) - 3 ) * 1440;
+	foreach ( array( 'wordpress' => array( '/wp-login.php', 'login', '/' ), 'mediawiki' => array( '/api.php?action=query', 'rest', '/wiki/Test' ) ) as $profile => $target ) {
+		$clean   = tempnam( sys_get_temp_dir(), 'bsr-clean-' );
+		$path    = tempnam( sys_get_temp_dir(), 'bsr-endpoint-' );
+		$paths[] = $clean;
 		$paths[] = $path;
+		$log     = '';
+		foreach ( array( 0, 1 ) as $d ) {
+			for ( $i = 0; $i < 120; ++$i ) {
+				$log .= log_line( $old + $d * 1440 + $i, '10.200.0.1', $target[2] );
+				// Every other minute one ordinary request, and a refused flood.
+				if ( $i % 2 ) {
+					$log .= log_line( $old + $d * 1440 + $i, '10.201.0.1', $target[0] );
+				}
+				$log .= str_repeat( log_line( $old + $d * 1440 + $i, '10.202.0.1', $target[0], 429 ), 5 );
+			}
+		}
+		file_put_contents( $clean, $log );
+		$reference = BotStormRadar_Log_Source::clean_reference( $profile, array( $clean ) );
+		expect( 1.0 === $reference[ $target[1] ] && 0.0 === $reference['register'], "$profile clean logs give the rate per class, without refused requests" );
 		$log = '';
 		for ( $i = 0; $i < 60; ++$i ) {
-			$log .= log_line( $start + $i, '10.200.0.1', 'wordpress' === $profile ? '/' : '/wiki/Test' );
+			$log .= log_line( $old + 2880 + $i, '10.200.0.1', $target[2] );
 		}
-		for ( $i = 0; $i < 10; ++$i ) {
-			foreach ( distributed_events( $i ) as $event ) {
-				$log .= log_line( $start + 60 + $i, $event['ip'], $target[0] );
+		for ( $i = 0; $i < 120; ++$i ) {
+			foreach ( fresh_events( 5 ) as $event ) {
+				$log .= log_line( $old + 2940 + $i, $event['ip'], $target[0] );
 			}
 		}
 		// A refused request is not counted in the class or in the sketch.
-		$log .= log_line( $start + 69, '10.222.0.1', $target[0], 429 );
+		$log .= log_line( $old + 3059, '10.222.0.1', $target[0], 429 );
 		file_put_contents( $path, $log );
+		$result = BotStormRadar_Log_Source::replay( $replay, $profile, array( $path ), array( 'ips_median' => 100, 'endpoint_p90' => $reference ) );
+		$minutes  = BotStormRadar_Storage::minutes_last( 120, $old + 3059, $replay );
+		$signaled = array_filter( $minutes, function ( $row ) {
+			return ! empty( $row['endpoint_pressure'] );
+		} );
+		$replayed = end( $minutes );
+		expect( 0 === $result['bad'] && 180 === $result['minutes'] && 1 === $result['refused'], "$profile replay parsed all minutes and left the refused request out" );
+		expect( $target[1] === ( $replayed['endpoint_pressure']['class'] ?? '' ) && 50 === $replayed['endpoint_pressure']['requests'], "$profile replay identifies the class from admitted traffic" );
+		expect( count( $signaled ) >= 110, "$profile replay keeps the signal through the whole two-hour incident" );
+		expect( 0 === $replayed['score'] && 1 === count( $result['transitions'] ) && 'warning' === $result['transitions'][0]['to'], "$profile replay enters warning only, at score zero" );
 		$result = BotStormRadar_Log_Source::replay( $replay, $profile, array( $path ), array( 'ips_median' => 100 ) );
-		$replayed = BotStormRadar_Storage::minutes_last( 1, $start + 69, $replay );
-		$replayed = end( $replayed );
-		expect( 0 === $result['bad'] && 70 === $result['minutes'], "$profile replay parsed all minutes" );
-		expect( 1 === $result['refused'], "$profile replay excludes the refused request" );
-		expect( $target[1] === ( $replayed['endpoint_pressure']['class'] ?? '' ), "$profile replay identifies the sensitive class" );
-		expect( 30 === $replayed['endpoint_pressure']['requests'], "$profile replay uses only admitted traffic" );
-		expect( 0 === $replayed['score'], "$profile replay leaves the minute score unchanged" );
-		expect( 1 === count( $result['transitions'] ) && 'warning' === $result['transitions'][0]['to'], "$profile replay enters warning only" );
+		expect( array() === $result['transitions'], "$profile replay without clean logs leaves the signal out" );
+		expect( ! BotStormRadar_Endpoint_Pressure::enabled( $disabled ), "$profile replay gives the switch back to the setting" );
 	}
+	$short   = tempnam( sys_get_temp_dir(), 'bsr-short-' );
+	$paths[] = $short;
+	file_put_contents( $short, log_line( $old, '10.200.0.1', '/' ) . log_line( $old + 30, '10.200.0.1', '/' ) );
+	expect( array() === BotStormRadar_Log_Source::clean_reference( 'wordpress', array( $short ) ), 'half an hour of clean log is not a reference' );
+	update_option( Bot_Storm_Radar::OPTION_KEY, $opts );
+	BotStormRadar_Helpers::flush_options();
 
 	// Frozen global baseline must survive an upgrade while the class reference
 	// is learned independently. Test enough complete historical rows for a day.
