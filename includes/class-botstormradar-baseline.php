@@ -166,6 +166,18 @@ class BotStormRadar_Baseline {
 		} );
 	}
 
+	/**
+	 * The rates per sensitive class this source learned by itself: frozen, or
+	 * provisional while it is learning, or empty before the first day.
+	 *
+	 * @param string $source
+	 * @return array
+	 */
+	public static function learned_endpoints( $source = BotStormRadar_Sources::SITE ) {
+		$b = self::get( $source );
+		return ! empty( $b['learned']['endpoint_p90'] ) ? $b['learned']['endpoint_p90'] : self::summarize_endpoints( self::endpoint_days( $b['days'] ) );
+	}
+
 	/** @return array Median of daily upper rates for each sensitive class. */
 	public static function summarize_endpoints( array $days ) {
 		$out = array();
@@ -188,12 +200,16 @@ class BotStormRadar_Baseline {
 	 * otherwise the provisional figure from whatever days exist, otherwise
 	 * nothing (the score then falls back to the minimum-IPs setting).
 	 *
+	 * The rates per sensitive class are the ones saved from clean logs when
+	 * there are any, whatever the rest of the baseline says.
+	 *
 	 * @param string $source
-	 * @return array {ips_median, ips_p90, asset_median, days, status}
+	 * @return array {ips_median, ips_p90, asset_median, days, status, endpoint_p90}
 	 */
 	public static function effective( $source = BotStormRadar_Sources::SITE ) {
 		$b            = self::get( $source );
-		$endpoint_p90 = ! empty( $b['learned']['endpoint_p90'] ) ? $b['learned']['endpoint_p90'] : self::summarize_endpoints( self::endpoint_days( $b['days'] ) );
+		$saved        = BotStormRadar_Endpoint_Pressure::saved_rates( $source );
+		$endpoint_p90 = $saved ? $saved['rates'] : self::learned_endpoints( $source );
 		if ( is_array( $b['learned'] ) ) {
 			return array_merge( $b['learned'], array( 'endpoint_p90' => $endpoint_p90, 'status' => 'learned' ) );
 		}
@@ -205,6 +221,7 @@ class BotStormRadar_Baseline {
 			'ips_p90'      => null,
 			'asset_median' => null,
 			'days'         => 0,
+			'endpoint_p90' => $endpoint_p90,
 			'status'       => 'learning',
 		);
 	}

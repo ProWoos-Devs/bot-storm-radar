@@ -93,7 +93,7 @@ class BotStormRadar_Log_Source {
 	 */
 	public static function purge( $id ) {
 		BotStormRadar_Storage::clear( $id );
-		foreach ( array( BotStormRadar_Storm::STATE_OPTION, BotStormRadar_Baseline::OPTION, BotStormRadar_Error_Burst::OPTION, 'botstormradar_log_state', 'botstormradar_log_lock' ) as $name ) {
+		foreach ( array( BotStormRadar_Storm::STATE_OPTION, BotStormRadar_Baseline::OPTION, BotStormRadar_Error_Burst::OPTION, BotStormRadar_Endpoint_Pressure::RATES_OPTION, 'botstormradar_log_state', 'botstormradar_log_lock' ) as $name ) {
 			delete_option( BotStormRadar_Sources::option( $name, $id ) );
 		}
 		delete_transient( BotStormRadar_Sources::option( 'botstormradar_log_globals', $id ) );
@@ -250,6 +250,18 @@ class BotStormRadar_Log_Source {
 	 * @return array Rate per class; empty when no day holds an hour.
 	 */
 	public static function clean_reference( $profile, array $files ) {
+		return BotStormRadar_Baseline::summarize_endpoints( self::clean_days( $profile, $files ) );
+	}
+
+	/**
+	 * The days behind clean_reference(), so that a day unlike the others can
+	 * be seen before its rates are used.
+	 *
+	 * @param string $profile
+	 * @param array  $files   Plain or .gz.
+	 * @return array UTC date => minutes, endpoint_p90 (rate per class).
+	 */
+	public static function clean_days( $profile, array $files ) {
 		$days = array();
 		foreach ( $files as $f ) {
 			$c = new BotStormRadar_Log_Cursor( $f, array(), true );
@@ -269,7 +281,8 @@ class BotStormRadar_Log_Source {
 			$c->close();
 		}
 		$daily = array();
-		foreach ( $days as $minutes ) {
+		ksort( $days );
+		foreach ( $days as $day => $minutes ) {
 			// Minutes without a line, between the first and the last of the day, had no requests.
 			$rows = array();
 			$last = max( array_keys( $minutes ) );
@@ -277,10 +290,13 @@ class BotStormRadar_Log_Source {
 				$rows[] = array( 'classes' => $minutes[ $m ] ?? array() );
 			}
 			if ( count( $rows ) >= 60 ) {
-				$daily[] = array( 'endpoint_p90' => BotStormRadar_Endpoint_Pressure::reference( $rows ) );
+				$daily[ gmdate( 'Y-m-d', $day * 86400 ) ] = array(
+					'minutes'      => count( $rows ),
+					'endpoint_p90' => BotStormRadar_Endpoint_Pressure::reference( $rows ),
+				);
 			}
 		}
-		return BotStormRadar_Baseline::summarize_endpoints( $daily );
+		return $daily;
 	}
 
 	/**

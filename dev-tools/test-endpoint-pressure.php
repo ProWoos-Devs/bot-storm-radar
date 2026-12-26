@@ -248,6 +248,24 @@ try {
 	} );
 	expect( empty( $row['endpoint_pressure'] ), 'the same clients polling every minute do not warn' );
 
+	// Bots that come back: the page, then the form. One network per two
+	// requests must warn at every rate; one per five is below the limit.
+	$returning = function ( $bots, $times ) {
+		return function () use ( $bots, $times ) {
+			$events = array();
+			foreach ( fresh_events( $bots ) as $event ) {
+				$events = array_merge( $events, array_fill( 0, $times, $event ) );
+			}
+			return $events;
+		};
+	};
+	foreach ( array( 5, 10, 15, 30 ) as $bots ) {
+		$row = window( $other, $start, 0, $opts, $returning( $bots, 2 ) );
+		expect( 2 * $bots * 10 === ( $row['endpoint_pressure']['requests'] ?? 0 ), "$bots bots a minute making two requests each warn" );
+		$row = window( $other, $start, 0, $opts, $returning( $bots, 5 ) );
+		expect( empty( $row['endpoint_pressure'] ), "$bots clients a minute making five requests each do not warn" );
+	}
+
 	// Without a daily reference there is nothing to compare with.
 	for ( $i = 0; $i < 70; ++$i ) {
 		$row = minute_row( $start + $i, $replay, $i < 60 ? array() : fresh_events( 3 ), $opts, array( 'ips_median' => 100 ) );
@@ -307,6 +325,8 @@ try {
 		}
 		file_put_contents( $clean, $log );
 		$reference = BotStormRadar_Log_Source::clean_reference( $profile, array( $clean ) );
+		$by_day = BotStormRadar_Log_Source::clean_days( $profile, array( $clean ) );
+		expect( array( gmdate( 'Y-m-d', $old * 60 ), gmdate( 'Y-m-d', $old * 60 + 86400 ) ) === array_keys( $by_day ) && 120 === end( $by_day )['minutes'], "$profile clean logs are reported day by day" );
 		expect( 1.0 === $reference[ $target[1] ] && 0.0 === $reference['register'], "$profile clean logs give the rate per class, without refused requests" );
 		$log = '';
 		for ( $i = 0; $i < 60; ++$i ) {
@@ -373,6 +393,33 @@ try {
 	}
 	BotStormRadar_Baseline::maybe_rollover( $today + 86400, $other );
 	expect( $frozen === BotStormRadar_Baseline::get( $other )['learned'], 'later busy days cannot move the frozen reference' );
+
+	// A rate learned during an attack hides it; rates saved from clean logs
+	// bring the warning back and leave the baseline alone, and the reverse.
+	$stored                                     = BotStormRadar_Baseline::get( $other );
+	$stored['learned']['endpoint_p90']['login'] = 27.0;
+	update_option( $key, $stored );
+	$live = function () use ( $other, $start, $opts ) {
+		BotStormRadar_Storage::clear( $other );
+		for ( $i = 0; $i < 10; ++$i ) {
+			$row = minute_row( $start + $i, $other, fresh_events( 27 ), $opts, BotStormRadar_Baseline::effective( $other ) );
+		}
+		return ! empty( $row['endpoint_pressure'] );
+	};
+	expect( ! $live(), 'a flood learned as normal stays silent' );
+	BotStormRadar_Endpoint_Pressure::save_rates( $other, array( 'login' => 3 ) + array_fill_keys( BotStormRadar_Metrics::SENSITIVE_CLASSES, 0 ), 4 );
+	expect( $live(), 'the same flood warns against saved rates' );
+	expect( $stored === BotStormRadar_Baseline::get( $other ), 'saving rates leaves the whole baseline as it was' );
+	expect( 42 === BotStormRadar_Baseline::effective( $other )['ips_median'] && 27.0 === BotStormRadar_Baseline::learned_endpoints( $other )['login'], 'global median and learned rates can still be read' );
+	expect( array() === BotStormRadar_Endpoint_Pressure::saved_rates( $source ), 'saved rates belong to one source' );
+	BotStormRadar_Baseline::reset( $other );
+	expect( 3.0 === BotStormRadar_Baseline::effective( $other )['endpoint_p90']['login'] && null === BotStormRadar_Baseline::effective( $other )['ips_median'], 'resetting the baseline keeps the saved rates' );
+	update_option( $key, $stored );
+	BotStormRadar_Endpoint_Pressure::forget_rates( $other );
+	expect( 27.0 === BotStormRadar_Baseline::effective( $other )['endpoint_p90']['login'], 'forgetting them goes back to the learned rates' );
+	BotStormRadar_Endpoint_Pressure::save_rates( $other, array( 'login' => 3 ), 1 );
+	BotStormRadar_Log_Source::purge( $other );
+	expect( array() === BotStormRadar_Endpoint_Pressure::saved_rates( $other ), 'purging a source deletes its saved rates' );
 
 	// Old detector still escalates a high score with endpoint signal disabled.
 	BotStormRadar_Log_Source::purge( $other );

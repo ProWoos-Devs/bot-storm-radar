@@ -746,6 +746,31 @@ class BotStormRadar_Admin {
 		);
 	}
 
+	/**
+	 * The normal rates sustained endpoint pressure compares with, so that a
+	 * rate learned during an attack can be seen.
+	 *
+	 * @param string $source
+	 * @return string
+	 */
+	private static function endpoint_rates_sentence( $source ) {
+		$rates = BotStormRadar_Baseline::effective( $source )['endpoint_p90'] ?? array();
+		if ( empty( $rates ) ) {
+			return __( 'Sustained endpoint pressure: no normal rates yet, so no warning until the first daily summary.', 'bot-storm-radar' );
+		}
+		$shown = array();
+		foreach ( array_filter( $rates ) as $class => $rate ) {
+			$shown[] = $class . ' ' . BotStormRadar_Metrics::fmt( $rate, 1 );
+		}
+		$list = $shown ? implode( ', ', $shown ) : __( 'all 0', 'bot-storm-radar' );
+		if ( BotStormRadar_Endpoint_Pressure::saved_rates( $source ) ) {
+			/* translators: %s: list of request classes with their rate, for example "login 2.0, search 4.0" */
+			return sprintf( __( 'Sustained endpoint pressure, normal requests per minute saved from clean logs: %s.', 'bot-storm-radar' ), $list );
+		}
+		/* translators: %s: list of request classes with their rate, for example "login 2.0, search 4.0" */
+		return sprintf( __( 'Sustained endpoint pressure, normal requests per minute learned here: %s. A rate that looks too high was probably learned during an attack; wp bot-storm-radar endpoint-rates can replace it.', 'bot-storm-radar' ), $list );
+	}
+
 	private static function render_radar() {
 		$source   = self::current_source();
 		$is_site  = BotStormRadar_Sources::SITE === $source;
@@ -797,6 +822,9 @@ class BotStormRadar_Admin {
 				<div class="bsr-card-label"><?php esc_html_e( 'Baseline', 'bot-storm-radar' ); ?></div>
 				<div class="bsr-card-sub"><?php echo esc_html( self::baseline_sentence( $baseline ) ); ?></div>
 				<div class="bsr-card-sub"><?php /* translators: 1: warning threshold, 2: storm threshold, 3: minimum distinct addresses, 4: spike factor */ printf( esc_html__( 'Thresholds: warning %1$d, storm %2$d, minimum addresses %3$d, spike factor %4$s.', 'bot-storm-radar' ), (int) $opts['warning_threshold'], (int) $opts['storm_threshold'], (int) $opts['min_distinct_ips'], esc_html( BotStormRadar_Metrics::fmt( $opts['spike_factor'], 1 ) ) ); ?></div>
+				<?php if ( BotStormRadar_Endpoint_Pressure::enabled( $opts ) ) : ?>
+					<div class="bsr-card-sub"><?php echo esc_html( self::endpoint_rates_sentence( $source ) ); ?></div>
+				<?php endif; ?>
 			</div>
 			<?php if ( ! $is_site ) : ?>
 				<?php self::render_log_card( $source ); ?>

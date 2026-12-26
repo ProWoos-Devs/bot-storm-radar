@@ -21,8 +21,19 @@ class BotStormRadar_Endpoint_Pressure {
 	const SATURATED          = 243; // 95% of the slots.
 	const MIN_NETWORKS       = 12;
 	const MIN_ACTIVE_MINUTES = 8;
-	const MIN_NETWORK_SHARE  = 0.5;
-	const SPIKE_FACTOR       = 3;
+	// Provisional. Bots that request a login page twice sit at one network per
+	// two requests, so half was too strict on real logs; to be confirmed on
+	// more sites before the signal can be on by default.
+	const MIN_NETWORK_SHARE = 0.33;
+	const SPIKE_FACTOR      = 3;
+
+	/**
+	 * Rates per class the owner saved from clean logs (`wp bot-storm-radar
+	 * endpoint-rates --save`), one option per source. They are used instead of
+	 * the learned ones and live apart from the baseline, so neither can change
+	 * the other.
+	 */
+	const RATES_OPTION = 'botstormradar_endpoint_rates';
 
 	/**
 	 * @var bool|null Set while a replay runs, whatever the setting says.
@@ -34,6 +45,41 @@ class BotStormRadar_Endpoint_Pressure {
 	 */
 	public static function force( $on ) {
 		self::$forced = null === $on ? null : (bool) $on;
+	}
+
+	/**
+	 * @param string $source
+	 * @return array rates (class => requests per minute), days, saved_at; empty when none were saved.
+	 */
+	public static function saved_rates( $source = BotStormRadar_Sources::SITE ) {
+		$s = get_option( BotStormRadar_Sources::option( self::RATES_OPTION, $source ), array() );
+		return is_array( $s ) && ! empty( $s['rates'] ) && is_array( $s['rates'] ) ? $s : array();
+	}
+
+	/**
+	 * @param string $source
+	 * @param array  $rates Class => requests per minute.
+	 * @param int    $days  Days of log they come from.
+	 */
+	public static function save_rates( $source, array $rates, $days ) {
+		update_option(
+			BotStormRadar_Sources::option( self::RATES_OPTION, $source ),
+			array(
+				'rates'    => array_map( 'floatval', $rates ),
+				'days'     => (int) $days,
+				'saved_at' => time(),
+			),
+			false
+		);
+	}
+
+	/**
+	 * Go back to the learned rates.
+	 *
+	 * @param string $source
+	 */
+	public static function forget_rates( $source ) {
+		delete_option( BotStormRadar_Sources::option( self::RATES_OPTION, $source ) );
 	}
 
 	/**
@@ -121,8 +167,8 @@ class BotStormRadar_Endpoint_Pressure {
 
 	/**
 	 * Read the previous finished rows of this source only. The class
-	 * reference comes from the source's daily baseline, or for a replay from
-	 * separate clean logs. Without one there is no signal: a reference taken
+	 * reference is the one saved from clean logs, else the source's daily
+	 * baseline; a replay takes it from separate clean logs. Without one there is no signal: a reference taken
 	 * from the minutes just before the window would absorb a lasting incident
 	 * and call it normal.
 	 */
