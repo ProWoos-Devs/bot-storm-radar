@@ -104,7 +104,7 @@ try {
 	$last = $rows[ $m ];
 	expect( 'login' === ( $last['endpoint_pressure']['class'] ?? '' ), 'native recorder identifies the sustained login class' );
 	expect( 30 === $last['endpoint_pressure']['requests'], 'request total covers exactly ten minutes' );
-	expect( $last['endpoint_pressure']['networks'] >= 12 && $last['endpoint_pressure']['networks'] <= 30, 'network estimate stays within the requests seen' );
+	expect( $last['endpoint_pressure']['networks'] >= 16 && $last['endpoint_pressure']['networks'] <= 30, 'network estimate stays within the requests seen' );
 	expect( 64 === strlen( $last['endpoint_slots']['login'] ), 'stored sketch is only a fixed-size bitmap' );
 	$transitions = BotStormRadar_Storm::step( $last, $opts, $source );
 	expect( 'warning' === BotStormRadar_Storm::get_state( $source )['state'], 'independent signal enters warning at score zero' );
@@ -265,6 +265,29 @@ try {
 		$row = window( $other, $start, 0, $opts, $returning( $bots, 5 ) );
 		expect( empty( $row['endpoint_pressure'] ), "$bots clients a minute making five requests each do not warn" );
 	}
+
+	// A big crawler from few networks: 40 requests in ten minutes against a
+	// quiet class. Networks are picked with a slot of their own, so the counts
+	// on both sides of the limit are exact.
+	$pool = array();
+	for ( $j = 0; count( $pool ) < 16; ++$j ) {
+		$ip = '10.3.' . $j . '.1';
+		$pool += array( substr( hash( 'sha256', BotStormRadar_Helpers::network_key( $ip ) ), 0, 2 ) => $ip );
+	}
+	$pool    = array_values( $pool );
+	$crawler = function ( $networks ) use ( $pool ) {
+		return function ( $i ) use ( $networks, $pool ) {
+			$events = array();
+			for ( $j = 0; $j < 4; ++$j ) {
+				$events[] = array( 'class' => 'login', 'ip' => $pool[ ( 4 * $i + $j ) % $networks ] );
+			}
+			return $events;
+		};
+	};
+	$row = window( $other, $start, 0, $opts, $crawler( 15 ) );
+	expect( empty( $row['endpoint_pressure'] ), 'a crawler from 15 networks does not warn' );
+	$row = window( $other, $start, 0, $opts, $crawler( 16 ) );
+	expect( 40 === ( $row['endpoint_pressure']['requests'] ?? 0 ), 'the same traffic from 16 networks warns' );
 
 	// Without a daily reference there is nothing to compare with.
 	for ( $i = 0; $i < 70; ++$i ) {

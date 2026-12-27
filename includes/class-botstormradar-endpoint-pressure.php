@@ -19,8 +19,10 @@ class BotStormRadar_Endpoint_Pressure {
 	const WINDOW             = 10;
 	const SLOTS              = 256;
 	const SATURATED          = 243; // 95% of the slots.
-	const MIN_NETWORKS       = 12;
 	const MIN_ACTIVE_MINUTES = 8;
+	// Provisional. On real logs one large, legitimate crawler came from 12 to
+	// 15 networks in ten minutes and set the signal off by itself.
+	const MIN_NETWORKS = 16;
 	// Provisional. Bots that request a login page twice sit at one network per
 	// two requests, so half was too strict on real logs; to be confirmed on
 	// more sites before the signal can be on by default.
