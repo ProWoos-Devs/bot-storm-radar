@@ -69,6 +69,7 @@ class Bot_Storm_Radar {
 		require_once $dir . 'class-botstormradar-beacon.php';
 		require_once $dir . 'class-botstormradar-good-bots.php';
 		require_once $dir . 'class-botstormradar-metrics.php';
+		require_once $dir . 'class-botstormradar-endpoint-pressure.php';
 		require_once $dir . 'class-botstormradar-storage.php';
 		require_once $dir . 'class-botstormradar-baseline.php';
 		require_once $dir . 'interface-botstormradar-actions.php';
@@ -292,6 +293,7 @@ class Bot_Storm_Radar {
 			'alert_on_calm'             => 1,
 			'alert_filter'              => 0,
 			'warning_threshold'         => 40,
+			'endpoint_pressure'         => 0,
 			'storm_threshold'           => 60,
 			'warning_minutes'           => 1,
 			'storm_minutes'             => 1,

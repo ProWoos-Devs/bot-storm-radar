@@ -261,6 +261,10 @@ class BotStormRadar_Mail_Filter {
 		if ( ! in_array( $state['state'], array( 'warning', 'storm' ), true ) ) {
 			return;
 		}
+		if ( 'warning' !== $state['state'] ) {
+			// Endpoint pressure explains a warning, never a storm mail.
+			unset( $row['endpoint_pressure'] );
+		}
 		$why = self::qualifies( $row, null === $opts ? BotStormRadar_Helpers::get_options() : $opts );
 		if ( '' === $why ) {
 			return;
@@ -394,7 +398,7 @@ class BotStormRadar_Mail_Filter {
 	/**
 	 * Why a minute is notable enough to mail about, or '' when it is not.
 	 * It must also still be suspicious on its own: at the warning threshold
-	 * or meeting a storm trigger.
+	 * or meeting a storm trigger, or with endpoint pressure on it.
 	 *
 	 * @param array $row
 	 * @param array $opts
@@ -410,7 +414,7 @@ class BotStormRadar_Mail_Filter {
 		$min_ips = max( 1, (int) ( $opts['min_distinct_ips'] ?? 30 ) );
 
 		$pressure = $ep_t > 0 && $ep >= $ep_t && $ips >= $min_ips;
-		if ( $score < $warn_t && $score < $storm_t && ! $pressure ) {
+		if ( $score < $warn_t && $score < $storm_t && ! $pressure && ( empty( $row['endpoint_pressure'] ) || ! BotStormRadar_Endpoint_Pressure::enabled( $opts ) ) ) {
 			return '';
 		}
 		$why = array();

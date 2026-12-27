@@ -283,10 +283,14 @@ class BotStormRadar_Recorder {
 		}
 
 		// Good-bot claims: labelled, never trusted on the user agent alone.
-		$bot = BotStormRadar_Good_Bots::claimed( $ua );
+		$bot     = BotStormRadar_Good_Bots::claimed( $ua );
+		$verdict = '';
 		if ( '' !== $bot ) {
 			$verdict = BotStormRadar_Good_Bots::verdict( $ip, $bot );
 			BotStormRadar_Counters::incr( $m . 'bot:' . $bot . ':' . $verdict );
+		}
+		if ( 'verified' !== $verdict && BotStormRadar_Endpoint_Pressure::enabled( BotStormRadar_Helpers::get_options() ) ) {
+			BotStormRadar_Endpoint_Pressure::record( $m, $class, $net );
 		}
 	}
 }

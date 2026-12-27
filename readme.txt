@@ -21,6 +21,7 @@ It also protects. It refuses requests for files only scanners ask for before Wor
 **The radar**
 
 * **Swarm metrics every minute.** Single-hit ratio, asset ratio, user-agent evenness, error pressure and endpoint concentration, combined into one storm score and gated by traffic volume.
+* **Sustained endpoint pressure** (off by default, under Storm thresholds). A separate warning for slow traffic from many networks to one kind of sensitive request, such as the login page, over ten minutes, even when the minute score is low. It compares with the normal rate of that kind of request, which it learns from daily data or takes from logs of quiet days (`wp bot-storm-radar endpoint-rates`). It does not change the storm score, start or prolong a storm, or ban anyone. Works for the site and log sources.
 * **Learned baseline.** Over the first seven days the plugin learns the site's normal number of distinct addresses per minute and its normal asset ratio, and shows them beside each threshold.
 * **Storm states.** Calm, warning, storm and cooling. Every transition is logged with the numbers that caused it and an explanation in words.
 * **Alerts** by plain-text email on warning, storm and all-clear, and when the counters stay full and the radar cannot judge the traffic. An optional filter, off by default, keeps warning and storm emails for heavy traffic or performance problems.

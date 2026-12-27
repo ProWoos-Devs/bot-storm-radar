@@ -129,6 +129,12 @@ class BotStormRadar_CLI {
 	 * : Median distinct addresses per minute to score against. Without it the
 	 * score falls back to the minimum-addresses setting, as on a fresh install.
 	 *
+	 * [--clean-logs=<files>]
+	 * : Comma-separated logs of the same site from a time without an incident.
+	 * They give the normal rate of each sensitive request class, and switch the
+	 * sustained endpoint pressure warning on for this replay. Without them the
+	 * replay leaves that signal out. The replayed files cannot be used here.
+	 *
 	 * [--top=<n>]
 	 * : How many of the highest-scoring minutes to list.
 	 * ---
@@ -158,9 +164,33 @@ class BotStormRadar_CLI {
 			WP_CLI::error( __( 'Give --profile=mediawiki|wordpress, or --gate.', 'bot-storm-radar' ) );
 		}
 		$baseline = isset( $assoc['baseline-ips'] ) ? array( 'ips_median' => (float) $assoc['baseline-ips'] ) : null;
-		$t0       = microtime( true );
-		$sum      = BotStormRadar_Log_Source::replay( BotStormRadar_Sources::REPLAY, $assoc['profile'], $args, $baseline );
-		$ms       = (int) round( ( microtime( true ) - $t0 ) * 1000 );
+		if ( isset( $assoc['clean-logs'] ) ) {
+			$clean = self::clean_files( $assoc );
+			$used  = array_map( 'realpath', $args );
+			foreach ( $clean as $f ) {
+				if ( in_array( realpath( $f ), $used, true ) ) {
+					/* translators: %s: file path */
+					WP_CLI::error( sprintf( __( '%s is also being replayed. Give clean logs from another time.', 'bot-storm-radar' ), $f ) );
+				}
+			}
+			$reference = BotStormRadar_Log_Source::clean_reference( $assoc['profile'], $clean );
+			if ( empty( $reference ) ) {
+				WP_CLI::error( __( 'The clean logs hold no day with at least an hour of traffic.', 'bot-storm-radar' ) );
+			}
+			$baseline                 = (array) $baseline;
+			$baseline['endpoint_p90'] = $reference;
+			if ( empty( $assoc['csv'] ) ) {
+				$shown = array();
+				foreach ( $reference as $class => $rate ) {
+					$shown[] = $class . ' ' . BotStormRadar_Metrics::fmt( $rate, 1 );
+				}
+				/* translators: %s: list of request classes with their rate */
+				WP_CLI::log( sprintf( __( 'Normal upper rate per minute from the clean logs: %s.', 'bot-storm-radar' ), implode( ', ', $shown ) ) );
+			}
+		}
+		$t0  = microtime( true );
+		$sum = BotStormRadar_Log_Source::replay( BotStormRadar_Sources::REPLAY, $assoc['profile'], $args, $baseline );
+		$ms  = (int) round( ( microtime( true ) - $t0 ) * 1000 );
 
 		if ( ! empty( $assoc['csv'] ) ) {
 			// Machine-readable header, deliberately not translated.
@@ -204,6 +234,142 @@ class BotStormRadar_CLI {
 			WP_CLI::log( sprintf( __( 'Distinct addresses per minute: median %1$s, p90 %2$s, max %3$d.', 'bot-storm-radar' ), BotStormRadar_Metrics::fmt( BotStormRadar_Baseline::median( $ips ), 0 ), BotStormRadar_Metrics::fmt( BotStormRadar_Baseline::percentile( $ips, 0.9 ), 0 ), max( $ips ) ) );
 		}
 		BotStormRadar_Log_Source::purge( BotStormRadar_Sources::REPLAY );
+	}
+
+	/**
+	 * Show, preview, save or forget the normal rates of sensitive requests.
+	 *
+	 * Sustained endpoint pressure warns when a sensitive request class gets
+	 * more than three times its normal rate. A source learns those rates from
+	 * its own first days. If an attack ran on those days, its traffic was
+	 * learned as normal and the warning stays silent. This command shows the
+	 * rates in use, and can take them from logs without an incident instead.
+	 *
+	 * With --clean-logs nothing is stored: it prints the proposed rates beside
+	 * the ones in use. Add --save to store them, after a question. The rest of
+	 * the baseline is never changed, and resetting it leaves saved rates alone.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [<source>]
+	 * : The WordPress site, or the id of a log source.
+	 * ---
+	 * default: site
+	 * ---
+	 *
+	 * [--clean-logs=<files>]
+	 * : Comma-separated access logs of this source from days without an
+	 * incident, plain or .gz. Whole days, and several of them, work best: each
+	 * day gives one figure per class and the median of the days is proposed.
+	 *
+	 * [--save]
+	 * : Store the rates proposed from --clean-logs.
+	 *
+	 * [--forget]
+	 * : Delete the saved rates and go back to the learned ones.
+	 *
+	 * [--yes]
+	 * : Do not ask before saving or forgetting.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp bot-storm-radar endpoint-rates
+	 *     wp bot-storm-radar endpoint-rates wiki --clean-logs=quiet-1.log.gz,quiet-2.log.gz
+	 *     wp bot-storm-radar endpoint-rates wiki --clean-logs=quiet-1.log.gz,quiet-2.log.gz --save
+	 *
+	 * @subcommand endpoint-rates
+	 *
+	 * @param array $args
+	 * @param array $assoc
+	 */
+	public function endpoint_rates( $args, $assoc ) {
+		$source = (string) ( $args[0] ?? BotStormRadar_Sources::SITE );
+		if ( ! BotStormRadar_Sources::exists( $source ) ) {
+			/* translators: %s: log source id */
+			WP_CLI::error( sprintf( __( 'No source "%s".', 'bot-storm-radar' ), $source ) );
+		}
+		$has_logs = isset( $assoc['clean-logs'] );
+		if ( ! empty( $assoc['save'] ) && ! $has_logs ) {
+			WP_CLI::error( __( '--save needs --clean-logs.', 'bot-storm-radar' ) );
+		}
+		if ( ! empty( $assoc['forget'] ) && $has_logs ) {
+			WP_CLI::error( __( 'Use either --clean-logs or --forget.', 'bot-storm-radar' ) );
+		}
+
+		$learned = BotStormRadar_Baseline::learned_endpoints( $source );
+		$saved   = BotStormRadar_Endpoint_Pressure::saved_rates( $source );
+		$columns = array(
+			'learned' => $learned,
+			'saved'   => $saved['rates'] ?? array(),
+		);
+		$days    = array();
+		if ( $has_logs ) {
+			$def  = BotStormRadar_Log_Source::get( $source );
+			$days = BotStormRadar_Log_Source::clean_days( $def['profile'] ?? 'wordpress', self::clean_files( $assoc ) );
+			if ( empty( $days ) ) {
+				WP_CLI::error( __( 'The clean logs hold no day with at least an hour of traffic.', 'bot-storm-radar' ) );
+			}
+			foreach ( $days as $date => $day ) {
+				$columns[ $date ] = $day['endpoint_p90'];
+				if ( $day['minutes'] < BotStormRadar_Sources::FULL_DAY_MINUTES ) {
+					/* translators: 1: date, 2: number of minutes */
+					WP_CLI::warning( sprintf( __( '%1$s is not a whole day in these logs (%2$d minutes).', 'bot-storm-radar' ), $date, $day['minutes'] ) );
+				}
+			}
+			$columns['proposed'] = BotStormRadar_Baseline::summarize_endpoints( $days );
+		}
+
+		$rows = array();
+		foreach ( BotStormRadar_Metrics::SENSITIVE_CLASSES as $class ) {
+			$row = array( 'class' => $class );
+			foreach ( $columns as $name => $rates ) {
+				$row[ $name ] = isset( $rates[ $class ] ) ? BotStormRadar_Metrics::fmt( $rates[ $class ], 1 ) : '-';
+			}
+			$rows[] = $row;
+		}
+		/* translators: %s: name of the source */
+		WP_CLI::log( sprintf( __( 'Normal upper rates of "%s", in requests per minute. Each date is one day of the clean logs.', 'bot-storm-radar' ), BotStormRadar_Sources::label( $source ) ) );
+		WP_CLI\Utils\format_items( 'table', $rows, array_merge( array( 'class' ), array_keys( $columns ) ) );
+		if ( $saved ) {
+			/* translators: 1: date and time, 2: number of days */
+			WP_CLI::log( sprintf( _n( 'In use: the saved rates (%1$s UTC, from %2$d day of logs).', 'In use: the saved rates (%1$s UTC, from %2$d days of logs).', (int) $saved['days'], 'bot-storm-radar' ), gmdate( 'Y-m-d H:i', (int) $saved['saved_at'] ), (int) $saved['days'] ) );
+		} elseif ( $learned ) {
+			WP_CLI::log( __( 'In use: the learned rates.', 'bot-storm-radar' ) );
+		} else {
+			WP_CLI::log( __( 'In use: none yet, so there is no endpoint pressure warning.', 'bot-storm-radar' ) );
+		}
+
+		if ( ! empty( $assoc['forget'] ) ) {
+			if ( ! $saved ) {
+				WP_CLI::error( __( 'There are no saved rates to forget.', 'bot-storm-radar' ) );
+			}
+			WP_CLI::confirm( __( 'Delete the saved rates and use the learned ones?', 'bot-storm-radar' ), $assoc );
+			BotStormRadar_Endpoint_Pressure::forget_rates( $source );
+			WP_CLI::success( __( 'Saved rates deleted.', 'bot-storm-radar' ) );
+		} elseif ( ! empty( $assoc['save'] ) ) {
+			WP_CLI::confirm( __( 'Save the proposed rates and use them from the next minute on?', 'bot-storm-radar' ), $assoc );
+			BotStormRadar_Endpoint_Pressure::save_rates( $source, $columns['proposed'], count( $days ) );
+			WP_CLI::success( __( 'Rates saved. The rest of the baseline is unchanged.', 'bot-storm-radar' ) );
+		} elseif ( $has_logs ) {
+			WP_CLI::log( __( 'Preview only, nothing was saved. A day much higher than the others may hold an attack: leave it out. Add --save to use the proposed rates.', 'bot-storm-radar' ) );
+		}
+	}
+
+	/**
+	 * The readable files named in --clean-logs; stops on one that is not.
+	 *
+	 * @param array $assoc
+	 * @return array
+	 */
+	private static function clean_files( $assoc ) {
+		$files = array_filter( array_map( 'trim', explode( ',', (string) $assoc['clean-logs'] ) ), 'strlen' );
+		foreach ( $files as $f ) {
+			if ( ! is_file( $f ) || ! is_readable( $f ) ) {
+				/* translators: %s: file path */
+				WP_CLI::error( sprintf( __( 'Cannot read %s.', 'bot-storm-radar' ), $f ) );
+			}
+		}
+		return $files;
 	}
 
 	/**

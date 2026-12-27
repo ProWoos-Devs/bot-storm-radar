@@ -48,14 +48,17 @@ class BotStormRadar_Metrics {
 	 *
 	 * @param int        $minute
 	 * @param array|null $opts     Plugin options (defaults to stored).
-	 * @param array|null $baseline Baseline (defaults to the site's effective one).
+	 * @param array|null $baseline Baseline (defaults to the source's effective one).
+	 * @param string     $source Source whose previous rows supply the endpoint window.
 	 * @return array
 	 */
-	public static function compute_minute( $minute, $opts = null, $baseline = null ) {
-		$minute = (int) $minute;
-		$p      = 'm:' . $minute . ':';
-		$base   = array( 'total', 'ips', 'multi', 'nets', 'uas', 'sessions', 'html_ips', 'beacon_ips', 'err5', 'slow', 'refused', 'gate_probe', 'gate_ban' );
-		$keys   = array();
+	public static function compute_minute( $minute, $opts = null, $baseline = null, $source = BotStormRadar_Sources::SITE ) {
+		$opts     = null === $opts ? BotStormRadar_Helpers::get_options() : $opts;
+		$baseline = null === $baseline ? BotStormRadar_Baseline::effective( $source ) : $baseline;
+		$minute   = (int) $minute;
+		$p        = 'm:' . $minute . ':';
+		$base     = array( 'total', 'ips', 'multi', 'nets', 'uas', 'sessions', 'html_ips', 'beacon_ips', 'err5', 'slow', 'refused', 'gate_probe', 'gate_ban' );
+		$keys     = array();
 		foreach ( $base as $k ) {
 			$keys[] = $p . $k;
 		}
@@ -147,7 +150,15 @@ class BotStormRadar_Metrics {
 			}
 		}
 
-		return self::score( $row, $opts, $baseline );
+		$row = self::score( $row, $opts, $baseline );
+		if ( BotStormRadar_Endpoint_Pressure::enabled( $opts ) && empty( $row['incomplete'] ) ) {
+			$row['endpoint_slots'] = BotStormRadar_Endpoint_Pressure::snapshot( $p, $row['classes'] );
+			$signal                = BotStormRadar_Endpoint_Pressure::evaluate( $row, $baseline, $source );
+			if ( null !== $signal ) {
+				$row['endpoint_pressure'] = $signal;
+			}
+		}
+		return $row;
 	}
 
 	/**
@@ -218,7 +229,7 @@ class BotStormRadar_Metrics {
 	 * Plain-words explanation of a row, naming the signals in descending
 	 * order of contribution.
 	 *
-	 * @param array $row
+	 * @param array      $row
 	 * @param array|null $baseline
 	 * @return string
 	 */
@@ -274,9 +285,13 @@ class BotStormRadar_Metrics {
 			$volume .= ' ' . __( 'This minute is incomplete: the counter store was full, so the addresses beyond its limit were not counted. It is left out of the baseline and does not change the state.', 'bot-storm-radar' );
 		}
 
+		if ( ! empty( $row['endpoint_pressure'] ) ) {
+			$volume .= ' ' . BotStormRadar_Endpoint_Pressure::explain( $row['endpoint_pressure'] );
+		}
+
 		if ( empty( $parts ) ) {
 			/* translators: 1: storm score, 2: the volume sentence */
-			return sprintf( __( 'Storm score %1$d: no signal fired. %2$s', 'bot-storm-radar' ), (int) ( $row['score'] ?? 0 ), $volume );
+			return sprintf( __( 'Storm score %1$d: no minute-score signal fired. %2$s', 'bot-storm-radar' ), (int) ( $row['score'] ?? 0 ), $volume );
 		}
 		/* translators: 1: storm score, 2: list of the signals that fired, 3: the volume sentence */
 		return sprintf( __( 'Storm score %1$d: %2$s. %3$s', 'bot-storm-radar' ), (int) ( $row['score'] ?? 0 ), implode( ', ', $parts ), $volume );

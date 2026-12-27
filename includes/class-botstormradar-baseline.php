@@ -113,6 +113,7 @@ class BotStormRadar_Baseline {
 			'ips_median'   => self::median( $ips ),
 			'ips_p90'      => self::percentile( $ips, 0.9 ),
 			'asset_median' => empty( $asset ) ? null : self::median( $asset ),
+			'endpoint_p90' => BotStormRadar_Endpoint_Pressure::reference( $rows ),
 			'minutes'      => count( $rows ),
 		);
 		ksort( $b['days'] );
@@ -125,6 +126,12 @@ class BotStormRadar_Baseline {
 		if ( null === $b['learned'] && count( $b['days'] ) >= self::LEARN_DAYS ) {
 			$b['learned']               = self::summarize( array_slice( $b['days'], -self::LEARN_DAYS, null, true ) );
 			$b['learned']['learned_at'] = $now;
+		}
+		// Existing installations may already have a frozen global baseline.
+		// Learn the endpoint reference independently, without changing it.
+		$endpoint_days = self::endpoint_days( $b['days'] );
+		if ( is_array( $b['learned'] ) && empty( $b['learned']['endpoint_p90'] ) && count( $endpoint_days ) >= self::LEARN_DAYS ) {
+			$b['learned']['endpoint_p90'] = self::summarize_endpoints( array_slice( $endpoint_days, -self::LEARN_DAYS ) );
 		}
 		update_option( self::option_name( $source ), $b, false );
 	}
@@ -152,27 +159,69 @@ class BotStormRadar_Baseline {
 		);
 	}
 
+	/** @return array Days with the new reference; pre-upgrade days do not count. */
+	private static function endpoint_days( array $days ) {
+		return array_filter( $days, function ( $day ) {
+			return ! empty( $day['endpoint_p90'] );
+		} );
+	}
+
+	/**
+	 * The rates per sensitive class this source learned by itself: frozen, or
+	 * provisional while it is learning, or empty before the first day.
+	 *
+	 * @param string $source
+	 * @return array
+	 */
+	public static function learned_endpoints( $source = BotStormRadar_Sources::SITE ) {
+		$b = self::get( $source );
+		return ! empty( $b['learned']['endpoint_p90'] ) ? $b['learned']['endpoint_p90'] : self::summarize_endpoints( self::endpoint_days( $b['days'] ) );
+	}
+
+	/** @return array Median of daily upper rates for each sensitive class. */
+	public static function summarize_endpoints( array $days ) {
+		$out = array();
+		foreach ( BotStormRadar_Metrics::SENSITIVE_CLASSES as $class ) {
+			$values = array();
+			foreach ( $days as $day ) {
+				if ( isset( $day['endpoint_p90'][ $class ] ) ) {
+					$values[] = (float) $day['endpoint_p90'][ $class ];
+				}
+			}
+			if ( $values ) {
+				$out[ $class ] = self::median( $values );
+			}
+		}
+		return $out;
+	}
+
 	/**
 	 * What the score should use right now: the frozen values once learned,
 	 * otherwise the provisional figure from whatever days exist, otherwise
 	 * nothing (the score then falls back to the minimum-IPs setting).
 	 *
+	 * The rates per sensitive class are the ones saved from clean logs when
+	 * there are any, whatever the rest of the baseline says.
+	 *
 	 * @param string $source
-	 * @return array {ips_median, ips_p90, asset_median, days, status}
+	 * @return array {ips_median, ips_p90, asset_median, days, status, endpoint_p90}
 	 */
 	public static function effective( $source = BotStormRadar_Sources::SITE ) {
-		$b = self::get( $source );
+		$b            = self::get( $source );
+		$saved        = BotStormRadar_Endpoint_Pressure::saved_rates( $source );
+		$endpoint_p90 = $saved ? $saved['rates'] : self::learned_endpoints( $source );
 		if ( is_array( $b['learned'] ) ) {
-			return $b['learned'] + array( 'status' => 'learned' );
+			return array_merge( $b['learned'], array( 'endpoint_p90' => $endpoint_p90, 'status' => 'learned' ) );
 		}
 		if ( ! empty( $b['days'] ) ) {
-			return self::summarize( $b['days'] ) + array( 'status' => 'learning' );
+			return self::summarize( $b['days'] ) + array( 'endpoint_p90' => $endpoint_p90, 'status' => 'learning' );
 		}
 		return array(
 			'ips_median'   => null,
 			'ips_p90'      => null,
 			'asset_median' => null,
 			'days'         => 0,
+			'endpoint_p90' => $endpoint_p90,
 			'status'       => 'learning',
 		);
 	}

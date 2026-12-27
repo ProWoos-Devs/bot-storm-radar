@@ -3,3 +3,5 @@ CLAUDE.md
 dev-tools/*
 !dev-tools/*.sh
 PHPCS-REPORT.txt
+
+!dev-tools/test-endpoint-pressure.php

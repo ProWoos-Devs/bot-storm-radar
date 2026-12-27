@@ -741,7 +741,11 @@ class BotStormRadar_Counters {
 			self::$t_dirty[ $g ]          = true;
 			return (int) self::$t_groups[ $g ][ $key ];
 		}
-		if ( self::t_is_entity( $key ) && count( self::$t_groups[ $g ] ) >= self::TRANSIENT_CAP ) {
+		// The endpoint sketch uses a separate, fixed number of aggregate
+		// slots. Do not let them consume the existing per-entity budget.
+		$sketch_slots  = (int) ( self::$t_groups[ $g ]['_ep_slots'] ?? 0 );
+		$entity_budget = count( self::$t_groups[ $g ] ) - $sketch_slots - ( $sketch_slots > 0 ? 1 : 0 );
+		if ( self::t_is_entity( $key ) && $entity_budget >= self::TRANSIENT_CAP ) {
 			// Bucket full: the key is not stored and not counted. Answering
 			// with a first hit here would count every later request of this
 			// address as a new address.
@@ -750,6 +754,9 @@ class BotStormRadar_Counters {
 				self::$t_dirty[ $g ]           = true;
 			}
 			return 0;
+		}
+		if ( 0 === strpos( $key, $g . ':ep_slot:' ) ) {
+			self::$t_groups[ $g ]['_ep_slots'] = $sketch_slots + 1;
 		}
 		self::$t_groups[ $g ][ $key ] = $by;
 		self::$t_groups[ $g ]['_ttl'] = $ttl;
